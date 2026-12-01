@@ -228,10 +228,20 @@ class PagedColumnTest {
     /**
      * A list as LazyColumn lays it out, to walk its pages here: rows of [heights] one under another,
      * then the blank [tail] (PagedColumn's is the page's height), on a page [height] tall. It turns
-     * as PagedColumn's turnForward and turnBack do: a row to the top (scrollToItem) or so many pixels
-     * (scrollBy), never past the end of the tail, as LazyColumn stops there.
+     * with PagedColumn's own turnForwardOn and turnBackOn: a row to the top (scrollToItem) or so many
+     * pixels (scrollBy), never past the end of the tail, as LazyColumn stops there. Rows are known by
+     * [keys] (by their index when they have none). With [remembers] off, every turn back is worked out
+     * with nothing to go by, as before 1 Dec 2026.
      */
-    private class Sheet(val heights: List<Int>, val height: Int, val tail: Int = height) {
+    private class Sheet(
+        val heights: List<Int>,
+        val height: Int,
+        val tail: Int = height,
+        val showsCut: Boolean = true,
+        val keys: List<Int> = heights.indices.toList(),
+        val trail: PageTrail = PageTrail(),
+        var remembers: Boolean = true,
+    ) {
         val tops = heights.runningFold(0) { a, h -> a + h }
         var at = 0
         private val end get() = (tops.last() + tail - height).coerceAtLeast(0)
@@ -239,23 +249,34 @@ class PagedColumnTest {
         fun view() = PageView(
             heights.indices.filter { tops[it + 1] > at && tops[it] < at + height }
                 .map { RowSpan(it, tops[it] - at, tops[it + 1] - at) },
-            height, heights.size, showsCut = true,
+            height, heights.size, showsCut,
         )
 
-        private fun toItem(index: Int) { at = tops[index].coerceAtMost(end) }
-        private fun by(px: Int) { at = (at + px).coerceIn(0, end) }
+        /** Where the page opens, as LazyListState holds it. */
+        fun here(): PageStart = view().rows.first().let { PageStart(it.index, -it.top, keys[it.index]) }
 
-        fun turnOn(): Boolean = when (val t = forward(view())) {
-            is Turn.To -> { toItem(t.index); true }
-            is Turn.By -> { by(t.px); true }
-            Turn.None -> false
+        /** Where scrollToItem(index, offset) puts it. */
+        fun toRow(index: Int, offset: Int) { at = (tops[index.coerceAtMost(heights.size - 1)] + offset).coerceIn(0, end) }
+        private fun byPixels(px: Int) { at = (at + px).coerceIn(0, end) }
+
+        fun turnOn(): Boolean {
+            val before = at
+            turnForwardOn(trail, { view() }, { here() }, { i, o -> toRow(i, o) }, { byPixels(it) })
+            return at != before
         }
 
         fun turnBack(): Boolean {
+            val moves = !view().atStart
+            turnBackOn(if (remembers) trail else PageTrail(), { view() }, { here() }, { i, o -> toRow(i, o) }, { byPixels(it) })
+            return moves
+        }
+
+        /** Today's turn back as it was written before 1 Dec 2026, to hold the one with no memory to. */
+        fun turnBackAsBefore(): Boolean {
             val p = view()
             if (p.atStart) return false
-            by(-p.height)
-            backSnap(view())?.let { toItem(it) }
+            byPixels(-p.height)
+            backSnap(view())?.let { toRow(it, 0) }
             return true
         }
 
@@ -265,6 +286,7 @@ class PagedColumnTest {
         /** Every page from the first, turning forward until the list turns no further. */
         fun startsForward(): List<Pair<Int, Int>> {
             at = 0
+            trail.clear()
             val starts = mutableListOf(start)
             while (turnOn()) starts += start
             return starts
@@ -360,12 +382,13 @@ class PagedColumnTest {
     @Test
     fun anyListIsReadWholeAndATurnBackNeverOpensOnHalfARow() {
         // Rows of any height up to a page: every row is whole on some page, every page opens at
-        // the top of a row, and a turn back from a page lands on the page it was turned to from
-        // or before it (more overlap when the rows above are short), never after it.
+        // the top of a row, and a turn back with nothing to go by (a page reached by a jump, say)
+        // lands on the page it was turned to from or before it (more overlap when the rows above
+        // are short), never after it.
         val random = kotlin.random.Random(20261201)
         repeat(300) {
             val heights = List(random.nextInt(1, 40)) { random.nextInt(20, 700) }
-            val sheet = Sheet(heights, 700)
+            val sheet = Sheet(heights, 700, remembers = false)
             sheet.at = 0
             val seen = mutableSetOf<Int>()
             var from = sheet.start
@@ -403,5 +426,225 @@ class PagedColumnTest {
         text.startsForward()
         val t = text.thumbNow(1000f)
         assertEquals(1000f - t.height, t.offset, 0.01f)
+    }
+
+    /** Rows of uneven heights, some taller than the page, some short. */
+    private fun unevenRows(random: kotlin.random.Random): List<Int> = List(random.nextInt(1, 60)) {
+        when (random.nextInt(3)) {
+            0 -> random.nextInt(20, 300)
+            1 -> random.nextInt(20, 700)
+            else -> random.nextInt(701, 2500)
+        }
+    }
+
+    @Test
+    fun forwardThenBackReturnsToExactlyThePagesShown() {
+        // 1 Dec 2026: any list, the cut row shown or not, rows taller than the page among them.
+        val random = kotlin.random.Random(1201)
+        var asBeforeDiffered = 0
+        repeat(1500) {
+            val heights = unevenRows(random)
+            for (cut in listOf(true, false)) {
+                val sheet = Sheet(heights, 700, showsCut = cut)
+                val forth = sheet.startsForward()
+                val thumbs = mutableListOf<Thumb>()
+                sheet.at = 0
+                sheet.trail.clear()
+                thumbs += sheet.thumbNow(1000f)
+                while (sheet.turnOn()) thumbs += sheet.thumbNow(1000f)
+                // The thumb on each page is the one it had going forward.
+                val back = mutableListOf(sheet.thumbNow(1000f))
+                while (sheet.turnBack()) back += sheet.thumbNow(1000f)
+                assertEquals(thumbs.reversed(), back)
+                sheet.startsForward()
+                assertEquals(forth.reversed(), sheet.startsBack())
+                // The turn back as it was, for the record.
+                val old = Sheet(heights, 700, showsCut = cut)
+                old.toRow(forth.last().first, forth.last().second)
+                val starts = mutableListOf(old.start)
+                while (old.turnBackAsBefore()) starts += old.start
+                if (starts != forth.reversed()) asBeforeDiffered++
+            }
+        }
+        // The old turn back missed on most of these lists; the new one on none.
+        assertTrue(asBeforeDiffered > 1000)
+    }
+
+    @Test
+    fun aRandomWalkTurnsBackToWhereEachTurnForwardCameFrom() {
+        val random = kotlin.random.Random(20261202)
+        repeat(500) {
+            val sheet = Sheet(unevenRows(random), 700, showsCut = random.nextBoolean())
+            sheet.at = 0
+            val path = mutableListOf(sheet.start)
+            repeat(80) {
+                if (random.nextInt(3) > 0) {
+                    if (sheet.turnOn()) path += sheet.start
+                } else if (sheet.turnBack()) {
+                    path.removeAt(path.size - 1)
+                    assertEquals(path.last(), sheet.start)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theLastPartOfATallRowTurnsBackToThePartBeforeIt() {
+        val sheet = Sheet(listOf(200, 300, 1600), 700)
+        assertEquals(listOf(0 to 0, 2 to 0, 2 to 700, 2 to 900), sheet.startsForward())
+        assertEquals(listOf(2 to 900, 2 to 700, 2 to 0, 0 to 0), sheet.startsBack())
+        // As it was: a page height back from 900 px into the row opened 200 px into it.
+        sheet.toRow(2, 900)
+        sheet.turnBackAsBefore()
+        assertEquals(2 to 200, sheet.start)
+    }
+
+    @Test
+    fun withNothingToGoByATurnBackIsTheOneBefore() {
+        // An empty trail (a jump, a caller's scrollToItem, restored with none) gives today's turn.
+        val random = kotlin.random.Random(31)
+        repeat(2000) {
+            val heights = List(random.nextInt(1, 40)) { random.nextInt(20, 1500) }
+            val sheet = Sheet(heights, 700)
+            val old = Sheet(heights, 700)
+            sheet.at = random.nextInt(0, sheet.tops.last())
+            sheet.toRow(sheet.here().index, 0)
+            old.at = sheet.at
+            assertEquals(old.turnBackAsBefore(), sheet.turnBack())
+            assertEquals(old.at, sheet.at)
+        }
+    }
+
+    @Test
+    fun aJumpLeavesTheTrailAndTheTurnBackIsTheOneBefore() {
+        val random = kotlin.random.Random(77)
+        repeat(1000) {
+            val heights = List(random.nextInt(10, 40)) { random.nextInt(20, 700) }
+            val sheet = Sheet(heights, 700)
+            repeat(3) { sheet.turnOn() }
+            val last = sheet.here()
+            sheet.toRow(random.nextInt(heights.size), 0)
+            if (sheet.here() == last) return@repeat
+            val old = Sheet(heights, 700)
+            old.at = sheet.at
+            sheet.turnBack()
+            old.turnBackAsBefore()
+            assertEquals(old.at, sheet.at)
+            assertEquals(0, sheet.trail.size)
+        }
+    }
+
+    @Test
+    fun rowsAddedAboveAListWithKeysKeepTheTurnBackExact() {
+        // New messages at the top while reading further down: the list keeps its place on its key.
+        val random = kotlin.random.Random(5)
+        repeat(1000) {
+            val n = random.nextInt(5, 50)
+            val heights = List(n) { random.nextInt(20, 700) }
+            val keys = List(n) { 1000 + it }
+            val sheet = Sheet(heights, 700, keys = keys)
+            val forth = mutableListOf(sheet.here())
+            repeat(random.nextInt(1, 8)) { if (sheet.turnOn()) forth += sheet.here() }
+            val here = sheet.here()
+            val added = List(random.nextInt(1, 5)) { random.nextInt(20, 700) }
+            val grown = Sheet(added + heights, 700, keys = added.indices.map { 5000 + it } + keys, trail = sheet.trail)
+            grown.toRow(here.index + added.size, here.offset)
+            val back = mutableListOf(grown.here())
+            while (back.size < forth.size && grown.turnBack()) back += grown.here()
+            assertEquals(forth.reversed().map { it.copy(index = it.index + added.size) }, back)
+        }
+    }
+
+    @Test
+    fun rowsChangedAboveThePageGiveAPageThatTurnsOnToHereOrTheTurnBefore() {
+        // Rows with no keys change height above the page (an edit, a picture decoded): the trail is
+        // only taken when a turn forward from where it opens lands here, on a row; else the old turn.
+        val random = kotlin.random.Random(9)
+        var taken = 0
+        var refused = 0
+        repeat(3000) {
+            val n = random.nextInt(3, 40)
+            val heights = List(n) { random.nextInt(20, 700) }
+            val sheet = Sheet(heights, 700)
+            repeat(random.nextInt(1, 10)) { sheet.turnOn() }
+            val here = sheet.here()
+            val changed = heights.mapIndexed { i, h -> if (i < here.index && random.nextBoolean()) random.nextInt(20, 700) else h }
+            val now = Sheet(changed, 700, trail = sheet.trail)
+            now.toRow(here.index, here.offset)
+            val old = Sheet(changed, 700)
+            old.at = now.at
+            val had = sheet.trail.size
+            now.turnBack()
+            old.turnBackAsBefore()
+            assertTrue(now.view().rows.first().top >= 0)
+            if (had >= 2 && now.trail.size == had - 1) {
+                taken++
+                assertEquals(Turn.To(here.index), forward(now.view()))
+            } else {
+                refused++
+                assertEquals(old.at, now.at)
+            }
+        }
+        assertTrue(taken > 0 && refused > 0)
+    }
+
+    @Test
+    fun theTrailKeepsOnlyAnUnbrokenRunOfTurns() {
+        val trail = PageTrail()
+        val a = PageStart(0, 0)
+        val b = PageStart(4, 0)
+        val c = PageStart(9, 0)
+        trail.turnedOn(a, b)
+        trail.turnedOn(b, c)
+        assertEquals(3, trail.size)
+        assertEquals(b, trail.back(c))
+        // Not where the last turn left it: nothing to go by.
+        assertNull(trail.back(PageStart(10, 0)))
+        assertNull(trail.back(PageStart(9, 40)))
+        // A turn forward from elsewhere starts it again.
+        trail.turnedOn(PageStart(20, 0), PageStart(25, 0))
+        assertEquals(2, trail.size)
+        assertEquals(PageStart(20, 0), trail.back(PageStart(25, 0)))
+        // A turn that did not move leaves it as it is.
+        trail.turnedOn(PageStart(25, 0), PageStart(25, 0))
+        assertEquals(2, trail.size)
+        // A turn back drops the last start.
+        trail.turnedBack(PageStart(20, 0))
+        assertEquals(1, trail.size)
+        assertNull(trail.back(PageStart(20, 0)))
+        // At most MOST starts are kept: the oldest go first.
+        val long = PageTrail()
+        for (i in 0 until 300) long.turnedOn(PageStart(i, 0), PageStart(i + 1, 0))
+        assertEquals(PageTrail.MOST, long.size)
+        assertEquals(PageStart(299, 0), long.back(PageStart(300, 0)))
+        // Rows with keys added above: the starts move with the last one's row; rows taken away
+        // above: starts above the top are dropped.
+        val keyed = PageTrail()
+        keyed.turnedOn(PageStart(0, 0, 100), PageStart(5, 0, 105))
+        keyed.turnedOn(PageStart(5, 0, 105), PageStart(9, 0, 109))
+        assertEquals(PageStart(8, 0, 105), keyed.back(PageStart(12, 0, 109)))
+        assertEquals(PageStart(2, 0, 105), keyed.back(PageStart(6, 0, 109)))
+        assertEquals(2, keyed.size)
+    }
+
+    @Test
+    fun theTrailIsSavedAndRestored() {
+        val trail = PageTrail()
+        trail.turnedOn(PageStart(0, 0, 7), PageStart(3, 0, 11))
+        trail.turnedOn(PageStart(3, 0, 11), PageStart(3, 700, 11))
+        val again = PageTrail.restore(trail.save())
+        assertEquals(3, again.size)
+        assertEquals(PageStart(3, 0, 11), again.back(PageStart(3, 700, 11)))
+        // Nothing saved, or a stray number: what can be read is read.
+        assertEquals(0, PageTrail.restore(IntArray(0)).size)
+        assertEquals(1, PageTrail.restore(intArrayOf(1, 2, 3, 4)).size)
+    }
+
+    @Test
+    fun theFirstPageLeavesNothingToGoBy() {
+        val sheet = Sheet(List(20) { 150 }, 700)
+        sheet.startsForward()
+        sheet.startsBack()
+        assertEquals(0, sheet.trail.size)
     }
 }

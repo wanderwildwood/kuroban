@@ -42,6 +42,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -86,14 +88,27 @@ import kotlin.math.roundToInt
  *   (16 Nov 2026) is not there for a screen reader either;
  * - a blank tail after the last row lets that row come to the top, so the last page also starts on
  *   a row and is never shifted back to end flush, mid-row at its top;
- * - a turn back goes one page back and lands on a row.
+ * - a turn back opens the page the list was turned on from (see below); with nothing to go by, it
+ *   goes one page back and lands on a row.
  *
  * A row taller than the whole page is read a page at a time within it.
+ *
+ * Forward then back returns to exactly the page you were on (1 Dec 2026). A turn back of one page
+ * height lands on the next whole row, so after short rows it showed more of the page before than
+ * the turn forward had, and the last part of a row taller than the page turned back to another cut
+ * of it. Now the list remembers the page starts it has shown going forward ([PageTrail]: the first
+ * row, how far into it, its key; kept with the screen's saved state, at most 128), and a turn back
+ * opens the one before, but only when the list still says it is right: that page opens on a row (or
+ * within a row taller than the page) and a turn forward from it lands exactly where the list is now
+ * ([opensExactly]). Rows added above a list with keys move the starts with them. Otherwise, and
+ * whenever there is nothing to go by (the first page, a jump on the bar, a caller's scrollToItem,
+ * the page changing size, a list that shrank under its page, rows changed above it), the turn back
+ * is the one-page-height turn as before.
  *
  * [showCutRow] is for lists of tall rows (an inbox, conversations, articles, notes, books; decided
  * 5 Nov 2026): the row the foot cuts through is drawn and can be pressed, so a page has no blank
  * band at its foot, and a turn forward still brings that row to the top, whole, so nothing is
- * skipped. A turn back goes one page back and lands on a row, as it does without it. Off by
+ * skipped. A turn back opens the page turned on from, as it does without it. Off by
  * default; every other list keeps whole-row pages.
  *
  * The last page of such a list opens on a row too (1 Dec 2026). It used to end flush with the foot
@@ -189,6 +204,8 @@ fun PagedColumn(
         Modifier
     }
     val cutRow by rememberUpdatedState(showCutRow)
+    // The page starts shown going forward, so a turn back opens the page turned on from (see above).
+    val trail = rememberSaveable(saver = PageTrailSaver) { PageTrail() }
     // The blank tail is not a row: until a row is there, nothing is drawn.
     val shown by remember(state) { derivedStateOf { state.layoutInfo.totalItemsCount > 1 } }
     val pages by remember(state) { derivedStateOf { state.layoutInfo.view(cutRow).pages } }
@@ -197,7 +214,10 @@ fun PagedColumn(
     LaunchedEffect(state, lost) {
         if (!lost) return@LaunchedEffect
         snapshotFlow { state.isScrollInProgress }.first { !it }
-        if (stranded(state.layoutInfo.view(cutRow))) state.resnap(cutRow)
+        if (stranded(state.layoutInfo.view(cutRow))) {
+            trail.clear()
+            state.resnap(cutRow)
+        }
     }
     // The bar at full width (see above): while [recheckAt] holds the list's width from before, the
     // bar is left out until the rows have been laid out wider than that, without it.
@@ -213,6 +233,8 @@ fun PagedColumn(
             } else if (recheckBar(barNow, wide, tall, now.width, now.height)) {
                 recheckAt = now.width
             }
+            // A page of another size has other page starts: turn back as before until turned forward again.
+            if (wide > 0 && tall > 0 && (now.width != wide || now.height != tall)) trail.clear()
             wide = now.width
             tall = now.height
         }
@@ -233,7 +255,7 @@ fun PagedColumn(
                         detectVerticalDragGestures(onDragStart = { turned = false }) { _, drag ->
                             if (!turned && drag != 0f) {
                                 turned = true
-                                scope.launch { if (drag < 0f) state.turnForward(cutRow) else state.turnBack(cutRow) }
+                                scope.launch { if (drag < 0f) state.turnForward(cutRow, trail) else state.turnBack(cutRow, trail) }
                             }
                         }
                     }
@@ -271,11 +293,12 @@ fun PagedColumn(
                 state = state,
                 cutRow = showCutRow,
                 clearBelow = barClearBelow,
-                onBack = { scope.launch { state.turnBack(showCutRow) } },
-                onForward = { scope.launch { state.turnForward(showCutRow) } },
-                onFirst = { scope.launch { state.scrollToItem(0) } },
-                onLast = { scope.launch { state.scrollToItem(state.lastPageStart()) } },
-                onJump = { index -> scope.launch { state.scrollToItem(index) } },
+                onBack = { scope.launch { state.turnBack(showCutRow, trail) } },
+                onForward = { scope.launch { state.turnForward(showCutRow, trail) } },
+                // A jump is not a turn: from where it lands, a turn back is worked out as before.
+                onFirst = { trail.clear(); scope.launch { state.scrollToItem(0) } },
+                onLast = { trail.clear(); scope.launch { state.scrollToItem(state.lastPageStart()) } },
+                onJump = { index -> trail.clear(); scope.launch { state.scrollToItem(index) } },
             )
         }
     }
@@ -408,6 +431,155 @@ internal fun backSnap(page: PageView): Int? {
 }
 
 /**
+ * Where a page opens, as the list's state holds it: its first row's [index], how far into that row
+ * it starts ([offset], pixels; 0 = the row's top) and the hash of the row's [key] (a row with no
+ * key of its own is known by its index).
+ */
+internal data class PageStart(val index: Int, val offset: Int, val key: Int = index)
+
+/**
+ * The page starts a list has shown going forward, one turn after another, the last being where the
+ * list is now (see [PagedColumn]). A turn forward from anywhere else starts it again; a turn back
+ * opens the start before the last one and drops the last. When the last start's row has moved
+ * (rows added or taken above it, in a list with keys), every start moves with it.
+ */
+internal class PageTrail {
+    private val starts = ArrayList<PageStart>()
+
+    val size: Int get() = starts.size
+
+    fun clear() = starts.clear()
+
+    /** The rows above have moved: the last start's row is now at [here]'s index. */
+    private fun align(here: PageStart) {
+        val last = starts.lastOrNull() ?: return
+        if (last.key != here.key || last.offset != here.offset || last.index == here.index) return
+        val shift = here.index - last.index
+        val moved = starts.map { it.copy(index = it.index + shift) }.filter { it.index >= 0 }
+        starts.clear()
+        starts.addAll(moved)
+    }
+
+    /** A turn forward from [from] opened [to]. */
+    fun turnedOn(from: PageStart, to: PageStart) {
+        if (from == to) return
+        align(from)
+        if (starts.lastOrNull() != from) {
+            starts.clear()
+            starts.add(from)
+        }
+        starts.add(to)
+        while (starts.size > MOST) starts.removeAt(0)
+    }
+
+    /** Where a turn back from [here] opens, or null when the trail does not reach here. */
+    fun back(here: PageStart): PageStart? {
+        align(here)
+        if (starts.size < 2 || starts[starts.size - 1] != here) return null
+        return starts[starts.size - 2]
+    }
+
+    /** A turn back opened [at], the start before the last. */
+    fun turnedBack(at: PageStart) {
+        if (starts.size < 2) return clear()
+        starts.removeAt(starts.size - 1)
+        starts[starts.size - 1] = at
+    }
+
+    /** Three numbers a start, for the screen's saved state. */
+    fun save(): IntArray = IntArray(starts.size * 3).also { out ->
+        starts.forEachIndexed { i, s ->
+            out[3 * i] = s.index
+            out[3 * i + 1] = s.offset
+            out[3 * i + 2] = s.key
+        }
+    }
+
+    companion object {
+        /** How many starts are kept; a turn back past the oldest is worked out as before. */
+        const val MOST = 128
+
+        fun restore(saved: IntArray): PageTrail = PageTrail().also { trail ->
+            for (i in 0 until minOf(saved.size / 3, MOST)) {
+                trail.starts.add(PageStart(saved[3 * i], saved[3 * i + 1], saved[3 * i + 2]))
+            }
+        }
+    }
+}
+
+private val PageTrailSaver: Saver<PageTrail, IntArray> = Saver(save = { it.save() }, restore = { PageTrail.restore(it) })
+
+/**
+ * Whether [page], opened at [from] on a turn back from [here], is the page a turn forward came
+ * from: it opens on a row (or within a row taller than the page), and a turn forward from it lands
+ * on [here] exactly. When the rows have changed since, it is not, and the turn back is worked out
+ * as before.
+ */
+internal fun opensExactly(page: PageView, from: PageStart, here: PageStart): Boolean {
+    if (page.rows.isEmpty() || backSnap(page) != null) return false
+    return when (val t = forward(page)) {
+        is Turn.To -> here.index == t.index && here.offset == 0
+        is Turn.By -> here.index == from.index && here.offset == from.offset + t.px
+        Turn.None -> false
+    }
+}
+
+/**
+ * A turn forward (see [PagedColumn]), told how to read the list and move it: the page as laid out
+ * ([view]), where it opens ([here]), and moving it to a row and offset ([to]) or by pixels ([by]).
+ * Written once for the list and for the tests (inline, so the list's moves may suspend).
+ */
+internal inline fun turnForwardOn(
+    trail: PageTrail,
+    view: () -> PageView,
+    here: () -> PageStart,
+    toRow: (index: Int, offset: Int) -> Unit,
+    byPixels: (px: Int) -> Unit,
+) {
+    val from = here()
+    when (val t = forward(view())) {
+        is Turn.To -> toRow(t.index, 0)
+        is Turn.By -> byPixels(t.px)
+        Turn.None -> return
+    }
+    trail.turnedOn(from, here())
+}
+
+/**
+ * A turn back: to the start before this one on the [trail] if the list still says it is right
+ * ([opensExactly]); otherwise one page height back, onto the next whole row ([backSnap]), as before.
+ */
+internal inline fun turnBackOn(
+    trail: PageTrail,
+    view: () -> PageView,
+    here: () -> PageStart,
+    toRow: (index: Int, offset: Int) -> Unit,
+    byPixels: (px: Int) -> Unit,
+) {
+    val page = view()
+    if (page.atStart) {
+        trail.clear()
+        return
+    }
+    val now = here()
+    val back = trail.back(now)
+    if (back != null) {
+        toRow(back.index, back.offset)
+        val opened = here()
+        if (opened == back && opensExactly(view(), opened, now)) {
+            trail.turnedBack(opened)
+            return
+        }
+        // Not the page it was: back where the list was, and on as before.
+        toRow(now.index, now.offset)
+    }
+    trail.clear()
+    byPixels(-page.height)
+    val snap = backSnap(view())
+    if (snap != null) toRow(snap, 0)
+}
+
+/**
  * Whether [page] is past the end of a list that got shorter under it: no row with anything in it
  * is on the page (only the blank tail, or rows of no height), the list has rows, and the page is
  * not the first. A turn never lands there (the last page opens on a row), so only a list that
@@ -468,20 +640,28 @@ private fun LazyListLayoutInfo.view(cutRow: Boolean = false): PageView {
     return PageView(rows, viewportSize.height - afterContentPadding, count, cutRow)
 }
 
-private suspend fun LazyListState.turnForward(cutRow: Boolean = false) {
-    when (val t = forward(layoutInfo.view(cutRow))) {
-        is Turn.To -> scrollToItem(t.index)
-        is Turn.By -> scrollBy(t.px.toFloat())
-        Turn.None -> Unit
-    }
+/** Where the page opens now (see [PageStart]). */
+private fun LazyListState.start(): PageStart {
+    val index = firstVisibleItemIndex
+    val key = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
+    return PageStart(index, firstVisibleItemScrollOffset, key?.hashCode() ?: index)
 }
 
-private suspend fun LazyListState.turnBack(cutRow: Boolean = false) {
-    val page = layoutInfo.view(cutRow)
-    if (page.atStart) return
-    scrollBy(-page.height.toFloat())
-    backSnap(layoutInfo.view(cutRow))?.let { scrollToItem(it) }
-}
+private suspend fun LazyListState.turnForward(cutRow: Boolean, trail: PageTrail) = turnForwardOn(
+    trail,
+    view = { layoutInfo.view(cutRow) },
+    here = { start() },
+    toRow = { index, offset -> scrollToItem(index, offset) },
+    byPixels = { px -> scrollBy(px.toFloat()) },
+)
+
+private suspend fun LazyListState.turnBack(cutRow: Boolean, trail: PageTrail) = turnBackOn(
+    trail,
+    view = { layoutInfo.view(cutRow) },
+    here = { start() },
+    toRow = { index, offset -> scrollToItem(index, offset) },
+    byPixels = { px -> scrollBy(px.toFloat()) },
+)
 
 /**
  * Back to the last real page from past the end ([stranded]): the tail's top on the foot, so the
