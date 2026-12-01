@@ -93,9 +93,15 @@ import kotlin.math.roundToInt
  * [showCutRow] is for lists of tall rows (an inbox, conversations, articles, notes, books; decided
  * 5 Nov 2026): the row the foot cuts through is drawn and can be pressed, so a page has no blank
  * band at its foot, and a turn forward still brings that row to the top, whole, so nothing is
- * skipped. There is no blank tail: the last page ends flush and may open part-way down a row the
- * page before already showed. A turn back goes one page back and lands on a row, as it does
- * without it. Off by default; every other list keeps whole-row pages.
+ * skipped. A turn back goes one page back and lands on a row, as it does without it. Off by
+ * default; every other list keeps whole-row pages.
+ *
+ * The last page of such a list opens on a row too (1 Dec 2026). It used to end flush with the foot
+ * (7 Nov: no blank tail), so the list stopped short of bringing the cut row to the top and the last
+ * page opened part-way down a row the page before had shown: in long text cut into rows of whole
+ * lines ([wholeLineItems]) its top line was cut in half. Now it has the same blank tail as a
+ * whole-row list, so the row the page before cut opens the last page, and the space under the end
+ * of the list is left blank.
  *
  * The bar is drawn as MMD's `VerticalScrollbar` draws it (MMD 1.0.2, `LazyMMD.kt`, Apache-2.0,
  * Copyright 2025 The Android Open Source Project, modified by Mudita Sp. z o.o.), with its own
@@ -183,7 +189,8 @@ fun PagedColumn(
         Modifier
     }
     val cutRow by rememberUpdatedState(showCutRow)
-    val shown by remember(state) { derivedStateOf { state.layoutInfo.totalItemsCount > if (cutRow) 0 else 1 } }
+    // The blank tail is not a row: until a row is there, nothing is drawn.
+    val shown by remember(state) { derivedStateOf { state.layoutInfo.totalItemsCount > 1 } }
     val pages by remember(state) { derivedStateOf { state.layoutInfo.view(cutRow).pages } }
     // The rows went from under the page: back to the last real one (see above).
     val lost by remember(state) { derivedStateOf { stranded(state.layoutInfo.view(cutRow)) } }
@@ -251,11 +258,12 @@ fun PagedColumn(
                 userScrollEnabled = false,
             ) {
                 FootScope(this) { row -> FootRow(state, showCutRow, horizontalAlignment, row) }.content()
-                // With the cut row shown there is no tail: the last page ends flush.
+                // Every list ends in the blank tail, the cut row shown or not (1 Dec 2026), so the last
+                // page opens on a row (see above).
                 // The tail has no key of its own (8 Nov 2026): a list keeps its place on the key of its
                 // first row, so a list that opened empty (its rows still loading) and so on the tail alone
                 // would stay on the tail when the rows came in above it, a blank page. Known by its type.
-                if (!showCutRow) item(contentType = TAIL) { Spacer(Modifier.height(tail)) }
+                item(contentType = TAIL) { Spacer(Modifier.height(tail)) }
             }
         }
         if (bar) {
@@ -266,7 +274,7 @@ fun PagedColumn(
                 onBack = { scope.launch { state.turnBack(showCutRow) } },
                 onForward = { scope.launch { state.turnForward(showCutRow) } },
                 onFirst = { scope.launch { state.scrollToItem(0) } },
-                onLast = { scope.launch { state.scrollToItem(state.lastPageStart(showCutRow)) } },
+                onLast = { scope.launch { state.scrollToItem(state.lastPageStart()) } },
                 onJump = { index -> scope.launch { state.scrollToItem(index) } },
             )
         }
@@ -402,11 +410,11 @@ internal fun backSnap(page: PageView): Int? {
 /**
  * Whether [page] is past the end of a list that got shorter under it: no row with anything in it
  * is on the page (only the blank tail, or rows of no height), the list has rows, and the page is
- * not the first. A turn never lands there (the last page opens on the last row), so only a list
- * that shrank does. Never with the cut row shown: that list has no tail and ends flush by itself.
+ * not the first. A turn never lands there (the last page opens on a row), so only a list that
+ * shrank does. The same with the cut row shown, which has the tail too since 1 Dec 2026.
  */
 internal fun stranded(page: PageView): Boolean =
-    !page.showsCut && page.count > 0 && page.height > 0 &&
+    page.count > 0 && page.height > 0 &&
         page.rows.none { it.index == 0 } && page.rows.none { it.bottom > it.top }
 
 /**
@@ -455,8 +463,8 @@ internal fun thumb(barHeight: Float, page: PageView, visible: Int, first: Int): 
 private fun LazyListLayoutInfo.view(cutRow: Boolean = false): PageView {
     val items = visibleItemsInfo.filter { it.contentType != TAIL }
     val rows = items.map { RowSpan(it.index, it.offset - viewportStartOffset, it.offset - viewportStartOffset + it.size) }
-    // Without the cut row the list ends in the tail, which is not a row.
-    val count = (totalItemsCount - if (cutRow) 0 else 1).coerceAtLeast(0)
+    // The list ends in the tail, which is not a row.
+    val count = (totalItemsCount - 1).coerceAtLeast(0)
     return PageView(rows, viewportSize.height - afterContentPadding, count, cutRow)
 }
 
@@ -489,11 +497,10 @@ private suspend fun LazyListState.resnap(cutRow: Boolean = false) {
 }
 
 /**
- * The last row, which opens the last page: the tail under it leaves it at the top. With the cut
- * row shown there is no tail, and the list stops the last row flush with the foot.
+ * The last row, which opens the last page: the tail under it leaves it at the top, the cut row
+ * shown or not.
  */
-private fun LazyListState.lastPageStart(cutRow: Boolean = false): Int =
-    (layoutInfo.totalItemsCount - if (cutRow) 1 else 2).coerceAtLeast(0)
+private fun LazyListState.lastPageStart(): Int = (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
 
 /** MMD's scrollbar, as it draws it; see [PagedColumn]. */
 @OptIn(ExperimentalFoundationApi::class)

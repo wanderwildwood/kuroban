@@ -112,9 +112,9 @@ class PagedColumnTest {
     }
 
     @Test
-    fun theLastPageWithTheCutRowShownEndsFlushAndTurnsNoFurther() {
-        // No blank tail: the list stops with the last row on the foot, part-way into a row at the top.
-        val p = cutPage(700, 8, Triple(5, -100, 140), Triple(6, 140, 460), Triple(7, 460, 700))
+    fun theLastPageWithTheCutRowShownOpensOnARowAndTurnsNoFurther() {
+        // 1 Dec 2026: the blank tail lets the last page open on a row, with blank space under the end.
+        val p = cutPage(700, 8, Triple(5, 0, 240), Triple(6, 240, 460), Triple(7, 460, 580))
         assertNull(p.foot)
         assertTrue(p.atEnd)
         assertEquals(Turn.None, forward(p))
@@ -140,8 +140,11 @@ class PagedColumnTest {
         assertFalse(stranded(page(700, 8, Triple(6, -40, 0), Triple(7, 0, 120))))
         assertFalse(stranded(page(700, 8, Triple(0, 0, 0), Triple(1, 0, 0))))
         assertFalse(stranded(page(700, 0)))
-        // With the cut row shown the list ends flush by itself.
-        assertFalse(stranded(cutPage(700, 8)))
+        // With the cut row shown the list has the tail too (1 Dec 2026): rows gone from under the
+        // last page leave it on the tail alone, and it comes back the same way.
+        assertTrue(stranded(cutPage(700, 8)))
+        assertFalse(stranded(cutPage(700, 8, Triple(7, 0, 120))))
+        assertFalse(stranded(cutPage(700, 0)))
     }
 
     @Test
@@ -220,5 +223,185 @@ class PagedColumnTest {
         assertFalse(thumb(1000f, page(700, 2, Triple(0, 0, 300), Triple(1, 300, 600)), 2, 0).filled)
         // One short row is not a tall row.
         assertFalse(thumb(1000f, page(700, 1, Triple(0, 0, 300)), 1, 0).filled)
+    }
+
+    /**
+     * A list as LazyColumn lays it out, to walk its pages here: rows of [heights] one under another,
+     * then the blank [tail] (PagedColumn's is the page's height), on a page [height] tall. It turns
+     * as PagedColumn's turnForward and turnBack do: a row to the top (scrollToItem) or so many pixels
+     * (scrollBy), never past the end of the tail, as LazyColumn stops there.
+     */
+    private class Sheet(val heights: List<Int>, val height: Int, val tail: Int = height) {
+        val tops = heights.runningFold(0) { a, h -> a + h }
+        var at = 0
+        private val end get() = (tops.last() + tail - height).coerceAtLeast(0)
+
+        fun view() = PageView(
+            heights.indices.filter { tops[it + 1] > at && tops[it] < at + height }
+                .map { RowSpan(it, tops[it] - at, tops[it + 1] - at) },
+            height, heights.size, showsCut = true,
+        )
+
+        private fun toItem(index: Int) { at = tops[index].coerceAtMost(end) }
+        private fun by(px: Int) { at = (at + px).coerceIn(0, end) }
+
+        fun turnOn(): Boolean = when (val t = forward(view())) {
+            is Turn.To -> { toItem(t.index); true }
+            is Turn.By -> { by(t.px); true }
+            Turn.None -> false
+        }
+
+        fun turnBack(): Boolean {
+            val p = view()
+            if (p.atStart) return false
+            by(-p.height)
+            backSnap(view())?.let { toItem(it) }
+            return true
+        }
+
+        /** Where the page opens: its first row, and how far down into it the page starts (0 = its top). */
+        val start: Pair<Int, Int> get() = view().rows.first().let { it.index to -it.top }
+
+        /** Every page from the first, turning forward until the list turns no further. */
+        fun startsForward(): List<Pair<Int, Int>> {
+            at = 0
+            val starts = mutableListOf(start)
+            while (turnOn()) starts += start
+            return starts
+        }
+
+        /** From where it is, every page turning back until the first. */
+        fun startsBack(): List<Pair<Int, Int>> {
+            val starts = mutableListOf(start)
+            while (turnBack()) starts += start
+            return starts
+        }
+
+        /** The scrollbar's thumb on this page, worked out as PageBar does. */
+        fun thumbNow(barHeight: Float): Thumb {
+            val p = view()
+            val whole = p.whole
+            return thumb(barHeight, p, whole.size.coerceAtLeast(1), whole.firstOrNull()?.index ?: p.rows.first().index)
+        }
+    }
+
+    /**
+     * A note's long paragraph at the end of a list, on a 690 px page: three short rows, then 64 lines
+     * of 26 px cut into runs of whole lines (WholeLines: 26, 26 and 12 lines).
+     */
+    private val textAtTheEnd = listOf(120, 80, 80, 26 * 26, 26 * 26, 12 * 26)
+    private val textPage = 690
+
+    @Test
+    fun aLongTextRowSpanningTheEndOpensTheLastPageOnAWholeLine() {
+        val sheet = Sheet(textAtTheEnd, textPage)
+        // Every page opens at the top of a row, the last one included: the run the page before cut.
+        assertEquals(listOf(0 to 0, 3 to 0, 4 to 0, 5 to 0), sheet.startsForward())
+        assertTrue(sheet.view().atEnd)
+        // As it was (7 Nov, no tail): the list stopped flush with the foot, so the last page opened
+        // 298 px down the run before the last, 12 px into its twelfth line: that line cut in half.
+        val flush = Sheet(textAtTheEnd, textPage, tail = 0)
+        assertEquals(4 to 298, flush.startsForward().last())
+        assertEquals(12, 298 % 26)
+    }
+
+    @Test
+    fun aListEndingExactlyOnALineHasNoBlankPageAfterIt() {
+        // Fourteen rows of 100 px on a 700 px page: two full pages, and the second turns no further.
+        val sheet = Sheet(List(14) { 100 }, 700)
+        assertEquals(listOf(0 to 0, 7 to 0), sheet.startsForward())
+        assertEquals(Turn.None, forward(sheet.view()))
+        assertEquals(listOf(7 to 0, 0 to 0), sheet.startsBack())
+        // The same with text: 27 lines of 26 px fill a 702 px page to the pixel.
+        val text = Sheet(listOf(27 * 26, 27 * 26), 702)
+        assertEquals(listOf(0 to 0, 1 to 0), text.startsForward())
+        assertTrue(text.view().atEnd)
+    }
+
+    @Test
+    fun aLastRowTallerThanThePageIsReadToItsEnd() {
+        val sheet = Sheet(listOf(200, 300, 1600), 700)
+        // It opens a page at its top, is read a page at a time, and the last of it ends the list.
+        assertEquals(listOf(0 to 0, 2 to 0, 2 to 700, 2 to 900), sheet.startsForward())
+        assertTrue(sheet.view().atEnd)
+        assertNull(sheet.view().foot)
+        // On its last page the thumb is at the foot of the bar.
+        val t = sheet.thumbNow(1000f)
+        assertEquals(1000f - t.height, t.offset, 0.01f)
+    }
+
+    @Test
+    fun shortListsOpenOnTheirFirstRowAndTurnNoFurther() {
+        val one = Sheet(listOf(100, 200, 150), 700)
+        assertEquals(listOf(0 to 0), one.startsForward())
+        assertFalse(one.view().pages)
+        assertTrue(one.view().atStart)
+        assertFalse(one.turnBack())
+        assertFalse(stranded(one.view()))
+        // Just over a page: the last row opens the second page, with blank space under it.
+        val two = Sheet(listOf(300, 300, 300), 700)
+        assertEquals(listOf(0 to 0, 2 to 0), two.startsForward())
+        assertEquals(listOf(2 to 0, 0 to 0), two.startsBack())
+        // No rows at all: nothing to turn, and not stranded.
+        val none = PageView(emptyList(), 700, 0, showsCut = true)
+        assertEquals(Turn.None, forward(none))
+        assertFalse(stranded(none))
+    }
+
+    @Test
+    fun turningForwardThenBackLandsOnTheSameStarts() {
+        for (heights in listOf(textAtTheEnd, List(20) { 150 }, listOf(180, 260, 200, 150, 300, 220, 240, 190))) {
+            val sheet = Sheet(heights, if (heights === textAtTheEnd) textPage else 700)
+            val forth = sheet.startsForward()
+            assertEquals(forth.reversed(), sheet.startsBack())
+        }
+    }
+
+    @Test
+    fun anyListIsReadWholeAndATurnBackNeverOpensOnHalfARow() {
+        // Rows of any height up to a page: every row is whole on some page, every page opens at
+        // the top of a row, and a turn back from a page lands on the page it was turned to from
+        // or before it (more overlap when the rows above are short), never after it.
+        val random = kotlin.random.Random(20261201)
+        repeat(300) {
+            val heights = List(random.nextInt(1, 40)) { random.nextInt(20, 700) }
+            val sheet = Sheet(heights, 700)
+            sheet.at = 0
+            val seen = mutableSetOf<Int>()
+            var from = sheet.start
+            seen += sheet.view().whole.map { it.index }
+            while (sheet.turnOn()) {
+                val to = sheet.start
+                assertEquals(0, to.second)
+                seen += sheet.view().whole.map { it.index }
+                sheet.turnBack()
+                assertEquals(0, sheet.start.second)
+                assertTrue(sheet.start.first <= from.first)
+                // Back to the page turned to, to go on.
+                sheet.at = sheet.tops[to.first]
+                from = to
+            }
+            assertTrue(sheet.view().atEnd)
+            assertEquals(heights.indices.toSet(), seen)
+        }
+    }
+
+    @Test
+    fun theThumbIsAtTheFootOfTheBarOnTheLastPage() {
+        val sheet = Sheet(List(20) { 150 }, 700)
+        val starts = sheet.startsForward()
+        assertEquals(16 to 0, starts.last())
+        val last = sheet.thumbNow(1000f)
+        assertEquals(1000f - last.height, last.offset, 0.01f)
+        assertTrue(last.filled)
+        // Not before it.
+        sheet.turnBack()
+        val before = sheet.thumbNow(1000f)
+        assertTrue(before.offset < 1000f - before.height)
+        // The long text's last page too.
+        val text = Sheet(textAtTheEnd, textPage)
+        text.startsForward()
+        val t = text.thumbNow(1000f)
+        assertEquals(1000f - t.height, t.offset, 0.01f)
     }
 }
