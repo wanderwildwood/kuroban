@@ -21,16 +21,13 @@ import com.wanderwildwood.kuroban.game.Stone
 fun StoneGlyph(stone: Stone, size: Dp = 13.dp) {
     val ink = MaterialTheme.colorScheme.onSurface
     val paper = MaterialTheme.colorScheme.surface
-    // As the board shows them: a black stone black, a white stone white, in light and in dark.
-    // No patch of paper behind it (a white square on the dark page). Dark mode turns the page
-    // over, ink for paper, so there the two drawings change places: the black stone is the
-    // paper-filled disc, shown black, with the rim that parts it from the dark page, and the
-    // white stone the solid ink disc, shown white.
-    val rimmed = (stone != Stone.BLACK) != DarkMode.on
-    Canvas(modifier = Modifier.size(size)) {
+    // Match the board: black stone is always the solid disc, white stone always the
+    // paper disc with a rim. keepColors keeps these the same in dark mode as on the
+    // board, where the stones are also keepColors-ed.
+    Canvas(modifier = Modifier.size(size).keepColors()) {
         val rim = 1.5.dp.toPx()
         val radius = this.size.minDimension / 2f - rim / 2f
-        if (!rimmed) {
+        if (stone == Stone.BLACK) {
             drawCircle(ink, radius = radius)
         } else {
             drawCircle(paper, radius = radius)
