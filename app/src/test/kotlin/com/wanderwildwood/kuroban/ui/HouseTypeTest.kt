@@ -1,5 +1,6 @@
 package com.wanderwildwood.kuroban.ui
 
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import com.mudita.mmd.eInkTypography
 import org.junit.Assert.assertEquals
@@ -36,7 +37,7 @@ class HouseTypeTest {
         val mmd = all(eInkTypography).toMap()
         for ((name, style) in all(houseTypography)) {
             if (name in setOf("labelSmall", "labelMedium", "bodySmall")) continue
-            assertEquals(name, mmd.getValue(name), style)
+            assertEquals(name, mmd.getValue(name).copy(fontFamily = FontFamily.Default), style)
         }
     }
 
@@ -44,16 +45,22 @@ class HouseTypeTest {
     fun onlyTheSizeMoves() {
         val raised = houseTypography.labelSmall
         val mmd = eInkTypography.labelSmall
-        assertEquals(mmd.fontFamily, raised.fontFamily)
         assertEquals(mmd.fontWeight, raised.fontWeight)
         assertEquals(mmd.lineHeight, raised.lineHeight)
     }
 
-    // A 16 sp line of Lato (1.2 em, MMD sets no line height) on the Kompakt (213 dpi) is
-    // 25.6 px: Mudita's 24 px with room to spare. 14 sp was 22.4 px.
+    @Test
+    fun everyStyleIsInTheSystemFace() {
+        for ((name, style) in all(houseTypography)) {
+            assertEquals(name, FontFamily.Default, style.fontFamily)
+        }
+    }
+
+    // A 16 sp line of Roboto, the Kompakt's system face (about 1.17 em: (1900 + 500) / 2048, MMD
+    // sets no line height), on the Kompakt (213 dpi) is 24.9 px: Mudita's 24 px with room to spare.
     @Test
     fun aLineIsAtLeastTwentyFourPixelsOnTheKompakt() {
-        val px = HOUSE_TYPE_FLOOR_SP * 213f / 160f * 1.2f
+        val px = HOUSE_TYPE_FLOOR_SP * 213f / 160f * (2400f / 2048f)
         assertTrue("$px px", px >= 24f)
     }
 }
