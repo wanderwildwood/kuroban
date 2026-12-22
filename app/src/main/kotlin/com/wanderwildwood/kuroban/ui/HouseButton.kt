@@ -2,11 +2,14 @@ package com.wanderwildwood.kuroban.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -29,8 +32,8 @@ import com.mudita.mmd.components.text.TextMMD
  *
  * It is MMD's own button, not a new look. ButtonDefaultsMMD already gives 8 dp corners and a 2 dp
  * black border and takes the ripple away; this only raises the height to the 48 dp touch rule,
- * picks filled (on) or outlined (off), and sets the words in bodySmall (16 sp, houseTypography), one line. No
- * strings live here: every label comes from the caller.
+ * picks filled (on) or outlined (off), and sets the words in bodySmall (16 sp, houseTypography), one line,
+ * or two when the phone's font is too wide for one. No strings live here: every label comes from the caller.
  */
 
 /** The shortest a house button is, tall and wide: the 48 dp touch rule. */
@@ -55,8 +58,9 @@ internal fun validChoice(selected: Int, count: Int): Int = if (selected in 0 unt
 /**
  * One press. [on] is filled black with white words (a chosen choice, a switch that is on, the
  * primary press); off is white with a black rim. At least 48 dp tall and wide whatever the words.
- * [note] is a second, smaller line under the label. [maxLines] lets a long label (a message to
- * dismiss, a word you typed yourself) wrap instead of being cut; the usual label is one line.
+ * [note] is a second, smaller line under the label. The usual label is one line, and takes a second
+ * only where a wide or large phone font leaves it no room; [maxLines] gives a long label (a message
+ * to dismiss, a word you typed yourself) more.
  */
 @Composable
 fun HouseButton(
@@ -67,7 +71,7 @@ fun HouseButton(
     enabled: Boolean = true,
     compact: Boolean = false,
     note: String? = null,
-    maxLines: Int = 1,
+    maxLines: Int = 2,
 ) {
     val m = modifier.heightIn(min = HOUSE_MIN).widthIn(min = HOUSE_MIN)
     val pad = PaddingValues(horizontal = houseSide(compact), vertical = 8.dp)
@@ -85,7 +89,7 @@ fun HouseButton(
     else OutlinedButtonMMD(onClick = onClick, modifier = m, enabled = enabled, contentPadding = pad, content = words)
 }
 
-/** Pick one: the options side by side, equal width, the chosen one filled. */
+/** Pick one: the options side by side, equal width and height, the chosen one filled. */
 @Composable
 fun HouseChoiceRow(
     options: List<String>,
@@ -95,9 +99,9 @@ fun HouseChoiceRow(
     compact: Boolean = false,
 ) {
     val chosen = validChoice(selected, options.size)
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HOUSE_GAP)) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(HOUSE_GAP)) {
         options.forEachIndexed { i, label ->
-            HouseButton(label, { onSelect(i) }, Modifier.weight(1f).semantics { this.selected = i == chosen }, on = i == chosen, compact = compact)
+            HouseButton(label, { onSelect(i) }, Modifier.weight(1f).fillMaxHeight().semantics { this.selected = i == chosen }, on = i == chosen, compact = compact)
         }
     }
 }
@@ -111,15 +115,15 @@ fun HouseMultiChoiceRow(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HOUSE_GAP)) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(HOUSE_GAP)) {
         options.forEachIndexed { i, label ->
-            HouseButton(label, { onChange(toggled(selected, i)) }, Modifier.weight(1f).semantics { this.selected = i in selected }, on = i in selected, compact = compact)
+            HouseButton(label, { onChange(toggled(selected, i)) }, Modifier.weight(1f).fillMaxHeight().semantics { this.selected = i in selected }, on = i in selected, compact = compact)
         }
     }
 }
 
 /**
- * The foot of an [EInkDialog]: [cancel] and [confirm] side by side, equal width, 48 dp tall, 10 dp
+ * The foot of an [EInkDialog]: [cancel] and [confirm] side by side, equal width and height, 10 dp
  * apart, both outlined as the page-number dialog draws them. [confirmOn] fills the confirm
  * button (for the one press that goes ahead); [confirmEnabled] greys it until there is
  * something to confirm. With [onCancel] null the footer is a single full-width [confirm]
@@ -135,11 +139,11 @@ fun DialogButtons(
     confirmOn: Boolean = false,
     confirmEnabled: Boolean = true,
 ) {
-    Row(modifier.fillMaxWidth()) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         if (onCancel != null) {
-            HouseButton(cancel, onCancel, Modifier.weight(1f))
+            HouseButton(cancel, onCancel, Modifier.weight(1f).fillMaxHeight())
             Spacer(Modifier.width(DIALOG_GAP))
         }
-        HouseButton(confirm, onConfirm, Modifier.weight(1f), on = confirmOn, enabled = confirmEnabled)
+        HouseButton(confirm, onConfirm, Modifier.weight(1f).fillMaxHeight(), on = confirmOn, enabled = confirmEnabled)
     }
 }
