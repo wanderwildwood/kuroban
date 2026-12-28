@@ -56,7 +56,8 @@ import java.util.concurrent.Executors
  * it started. A dialog or popup the app makes calls [DarkWindow] (or [window]).
  *
  * What decides, in this order: the app's own switch ([set]), once pressed to something else
- * than the phone says; then the phone's dark setting (KompaktOS); then Home's switch (iori),
+ * than the phone says, except on KompaktOS, whose own dark setting is the only switch
+ * ([ownSwitch]); then the phone's dark setting (KompaktOS); then Home's switch (iori),
  * for a system without one (MuditaOS), asked each time the app comes to the front. Home is
  * heard only when the app holding its provider is Home: its name and its release certificate
  * ([HOME_CERT_SHA256]). With no Home to ask, what was last heard from it is forgotten.
@@ -161,6 +162,21 @@ object DarkMode {
     }
 
     /**
+     * Whether the app shows a dark switch of its own. Not on KompaktOS (LineageOS): the phone has
+     * a dark setting for every app there, and can turn the colours of a single app around. What
+     * the switch was left at is kept, and does not count there ([decide]). MuditaOS has no dark
+     * setting a person can reach, so the switch stays, as on any other phone.
+     */
+    fun ownSwitch(context: Context): Boolean = !phoneDecides(context)
+
+    /**
+     * KompaktOS (LineageOS): dark mode, text size and the like are set once there, for the whole
+     * phone. An app hides its own setting for such a thing where this is true, and does not count it.
+     */
+    fun phoneDecides(context: Context): Boolean =
+        context.packageManager.hasSystemFeature("org.lineageos.android")
+
+    /**
      * This app's own switch. Pressed to something else than the phone and Home say, it holds
      * until it is pressed back; pressed back, the app follows them again.
      */
@@ -179,7 +195,7 @@ object DarkMode {
 
     private fun decide(context: Context): Boolean {
         val p = prefs(context)
-        return if (p.getBoolean(KEY_OWN, false)) p.getBoolean(KEY_ON, false) else followed(context)
+        return if (p.getBoolean(KEY_OWN, false) && ownSwitch(context)) p.getBoolean(KEY_ON, false) else followed(context)
     }
 
     /** Takes up what the phone and Home say now, unless the app's own switch holds. */
@@ -334,11 +350,12 @@ object DarkMode {
      * certificate and nothing else. A name or an authority alone is not enough: on a phone without
      * Home any app can take them. A debuggable build of this app also hears Home signed with a debug key.
      * Null when there is no telling just now: Home is installed but its provider is not to be found
-     * (as while Home is being updated), or its certificate cannot be read.
+     * (as while Home is being updated), or its certificate cannot be read. [at] is the provider asked:
+     * Home's dark switch, or another of Home's (the Min look's, named in MinLook).
      */
-    private fun isHome(context: Context): Boolean? {
+    fun isHome(context: Context, at: Uri = HOME): Boolean? {
         val pm = context.packageManager
-        val owner = HOME.authority?.let { pm.resolveContentProvider(it, 0) }?.packageName
+        val owner = at.authority?.let { pm.resolveContentProvider(it, 0) }?.packageName
             ?: return if (installed(pm, HOME_PACKAGE)) null else false
         if (owner != HOME_PACKAGE) return false
         val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
