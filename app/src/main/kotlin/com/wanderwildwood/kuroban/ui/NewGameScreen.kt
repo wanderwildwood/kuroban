@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.mudita.mmd.components.buttons.ButtonMMD
 import com.mudita.mmd.components.buttons.OutlinedButtonMMD
 import com.mudita.mmd.components.text.TextMMD
-import com.mudita.mmd.components.top_app_bar.TopAppBarMMD
 import com.wanderwildwood.kuroban.R
 import com.wanderwildwood.kuroban.game.BOARD_SIZE
 import com.wanderwildwood.kuroban.game.Difficulty
