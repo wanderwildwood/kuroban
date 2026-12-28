@@ -15,13 +15,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mudita.mmd.components.buttons.ButtonMMD
 import com.mudita.mmd.components.buttons.OutlinedButtonMMD
 import com.mudita.mmd.components.text.TextMMD
@@ -77,16 +83,39 @@ fun HouseButton(
     val pad = PaddingValues(horizontal = houseSide(compact), vertical = 8.dp)
     val words: @Composable RowScope.() -> Unit = {
         if (note == null) {
-            TextMMD(text = label, style = MaterialTheme.typography.bodySmall, maxLines = maxLines, textAlign = TextAlign.Center)
+            Words(label, maxLines)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                TextMMD(text = label, style = MaterialTheme.typography.bodySmall, maxLines = maxLines, textAlign = TextAlign.Center)
+                Words(label, maxLines)
                 TextMMD(text = note, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = TextAlign.Center)
             }
         }
     }
     if (on) ButtonMMD(onClick = onClick, modifier = m, enabled = enabled, contentPadding = pad, content = words)
     else OutlinedButtonMMD(onClick = onClick, modifier = m, enabled = enabled, contentPadding = pad, content = words)
+}
+
+/** A button's label. A single word wider than the button takes a smaller size, down to 16 dp, rather than breaking in the middle. */
+@Composable
+private fun Words(label: String, maxLines: Int) {
+    val style = MaterialTheme.typography.bodySmall
+    val floor = with(LocalDensity.current) { 16.dp.toSp() }.value
+    var size by remember(label, style.fontSize) { mutableStateOf(style.fontSize) }
+    TextMMD(
+        text = label,
+        style = style,
+        fontSize = size,
+        maxLines = maxLines,
+        textAlign = TextAlign.Center,
+        onTextLayout = { l ->
+            if (size.value > floor && breaksAWord(label, (0 until l.lineCount).map { l.getLineEnd(it) })) size = maxOf(size.value * 0.95f, floor).sp
+        },
+    )
+}
+
+/** Whether a line ends between two letters of one word ([lineEnds]: where each line stops). Ideographs may part anywhere. */
+internal fun breaksAWord(text: String, lineEnds: List<Int>): Boolean = lineEnds.dropLast(1).any { e ->
+    e in 1 until text.length && text[e - 1].isLetterOrDigit() && text[e].isLetterOrDigit() && !Character.isIdeographic(text[e].code)
 }
 
 /** Pick one: the options side by side, equal width and height, the chosen one filled. */

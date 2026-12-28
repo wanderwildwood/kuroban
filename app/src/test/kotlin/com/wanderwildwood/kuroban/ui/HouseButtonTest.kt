@@ -61,4 +61,13 @@ class HouseButtonTest {
         assertEquals(-1, validChoice(0, 0))
         assertFalse(validChoice(7, 2) >= 0)
     }
+
+    @Test
+    fun aWordCutInTheMiddleIsSeenAndALineBetweenWordsIsNot() {
+        assertTrue(breaksAWord("Mandolin", listOf(7, 8)))
+        assertFalse(breaksAWord("Mandolin", listOf(8)))
+        assertFalse(breaksAWord("Search by title", listOf(10, 15)))
+        assertTrue(breaksAWord("Turn sideways", listOf(5, 11, 13)))
+        assertFalse(breaksAWord("Black-white", listOf(6, 11)))
+    }
 }
