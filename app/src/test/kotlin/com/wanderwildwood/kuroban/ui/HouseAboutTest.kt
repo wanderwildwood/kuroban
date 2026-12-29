@@ -254,4 +254,49 @@ class HouseAboutTest {
     fun aParagraphThatFitsIsOneRun() {
         assertEquals(listOf(0..4), aboutLineGroups(bottoms(5), gap = 12f, room = 300f))
     }
+
+    // 29 Dec 2026: a paragraph that does not fit fills its page and goes on at the top of the next.
+    // Every "line" here is one word of the text, 26 px tall.
+    private fun words(from: Int, count: Int) = (from until from + count).joinToString(" ") { "w%02d".format(it) }
+    private fun cut(items: List<AboutItem>, used: Float? = 0f) = aboutCutPage(
+        items, room = 300f, gap = 12f, used = used,
+        lay = { _, t ->
+            val n = t.split(" ").size
+            AboutLaid(n * 26f, bottoms(n), List(n) { minOf((it + 1) * 4, t.length) })
+        },
+        other = { if (it is AboutItem.Link) 54f else null },
+    )
+    private fun texts(items: List<AboutItem>) = items.filterIsInstance<AboutItem.Text>().map { it.text }
+
+    @Test
+    fun aParagraphFillsItsPageAndGoesOnAtTheTopOfTheNext() {
+        // 5 lines and the gap are 142 px; 158 are left, 146 under the next gap: 5 lines of the 8.
+        val out = cut(listOf(AboutItem.Text("a", words(0, 5)), AboutItem.Text("b", words(5, 8))))
+        assertEquals(listOf(words(0, 5), words(5, 5), words(10, 3)), texts(out))
+        assertEquals(listOf("a", "b", "b#1"), out.map { it.key })
+    }
+
+    @Test
+    fun aLinkBeforeTheTextIsCounted() {
+        // The Wiktionary page: a line, a link, then a long text, which must start under the link.
+        val out = cut(listOf(AboutItem.Text("a", words(0, 1)), AboutItem.Link("l", "x", "https://x"), AboutItem.Text("b", words(1, 30))))
+        // 38 + 54 used, 208 left, 196 under the gap: 7 lines; then 11 to a page.
+        assertEquals(listOf(1, 7, 11, 11, 1).sum(), texts(out).sumOf { it.split(" ").size })
+        assertEquals(7, texts(out)[1].split(" ").size)
+        assertEquals((0..30).map { "w%02d".format(it) }, texts(out).flatMap { it.split(" ") })
+    }
+
+    @Test
+    fun noPageEndsOrOpensOnASingleLine() {
+        // Room for one line only: the paragraph starts on the next page, whole.
+        assertEquals(listOf(9, 4), texts(cut(listOf(AboutItem.Text("a", words(0, 9)), AboutItem.Text("b", words(9, 4))))).map { it.split(" ").size })
+        // Room for five of six lines: four stay, two go on.
+        assertEquals(listOf(5, 4, 2), texts(cut(listOf(AboutItem.Text("a", words(0, 5)), AboutItem.Text("b", words(5, 6))))).map { it.split(" ").size })
+    }
+
+    @Test
+    fun afterARowOfUnknownHeightOnlyATallParagraphIsCut() {
+        val out = cut(listOf(AboutItem.Llama, AboutItem.Text("a", words(0, 9)), AboutItem.Text("b", words(9, 9)), AboutItem.Text("c", words(18, 14))))
+        assertEquals(listOf(9, 9, 11, 3), texts(out).map { it.split(" ").size })
+    }
 }

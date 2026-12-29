@@ -18,12 +18,16 @@ fun AboutDialog(onDismiss: () -> Unit) {
         sections = listOf(
             AboutSection(null, stringResource(R.string.about_what)),
             AboutSection(stringResource(R.string.about_privacy_head), stringResource(R.string.about_privacy)),
+            AboutSection(null, stringResource(R.string.legal_updated)),
             AboutSection(stringResource(R.string.privacy_who_title), stringResource(R.string.privacy_who)),
             AboutSection(stringResource(R.string.privacy_contact_title), stringResource(R.string.privacy_contact)),
             AboutSection(stringResource(R.string.privacy_rights_title), stringResource(R.string.privacy_rights)),
+            AboutSection(stringResource(R.string.privacy_basis_title), stringResource(R.string.privacy_basis)),
+            AboutSection(null, stringResource(R.string.privacy_kept)),
             AboutSection(stringResource(R.string.about_terms_head), stringResource(R.string.about_terms)),
             AboutSection(null, stringResource(R.string.about_licence)),
             AboutSection(null, stringResource(R.string.about_gnugo)),
+            AboutSection(null, stringResource(R.string.legal_updated)),
         ),
         sourceUrl = SOURCE_URL,
         links = listOf(

@@ -60,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import com.mudita.mmd.components.text.TextMMD
+import kotlin.math.ceil
 
 /*
  * The one About dialog (STYLE.md, "About"), the same in every app. Edit it in
@@ -369,27 +370,110 @@ fun aboutLineGroups(lineBottoms: List<Float>, gap: Float, room: Float): List<Int
     return groups
 }
 
+/** The fewest lines of a paragraph left alone at a page's foot or carried to the next page's top. */
+private const val FEWEST_LINES = 2
+
 /**
- * A page's rows with every paragraph that is taller than the page ([room] pixels, [gap] above a
- * paragraph) cut into runs of whole lines ([aboutLineGroups]), laid out as the page draws them:
- * [style] at [width] pixels. A paragraph that fits keeps its row and its key.
+ * How many of a paragraph's lines go on this page when the whole does not fit in [left] pixels:
+ * as many whole lines as fit, but never fewer than [FEWEST_LINES] here or on the next page (0: it
+ * starts on the next page). [lineBottoms] and [gap] as in [aboutLineGroups].
  */
-private fun aboutFitPage(items: List<AboutItem>, measurer: TextMeasurer, style: TextStyle, width: Int, room: Float, gap: Float): List<AboutItem> =
-    items.flatMap { item ->
-        if (item !is AboutItem.Text) return@flatMap listOf(item)
-        val layout = measurer.measure(
-            item.text,
-            style = if (item.bold) style.copy(fontWeight = FontWeight.Bold) else style,
-            constraints = Constraints(maxWidth = width),
-        )
-        if (layout.size.height + gap <= room || layout.lineCount < 2) return@flatMap listOf(item)
-        val groups = aboutLineGroups((0 until layout.lineCount).map { layout.getLineBottom(it) }, gap, room)
-        groups.mapIndexed { i, lines ->
-            val from = layout.getLineStart(lines.first)
-            val to = layout.getLineEnd(lines.last)
-            item.copy(key = "${item.key}#$i", text = item.text.substring(from, to).trim())
+fun aboutLinesHere(lineBottoms: List<Float>, gap: Float, left: Float): Int {
+    val fit = lineBottoms.count { it <= left - gap }
+    if (fit >= lineBottoms.size) return lineBottoms.size
+    val here = minOf(fit, lineBottoms.size - FEWEST_LINES)
+    return if (here < FEWEST_LINES) 0 else here
+}
+
+/** A paragraph as laid out: its height, each line's bottom, and where each line ends in the text. */
+class AboutLaid(val height: Float, val lineBottoms: List<Float>, val lineEnds: List<Int>)
+
+/**
+ * A page's rows with the paragraphs cut into runs of whole lines where a page ends. A paragraph
+ * that does not fit fills its page and goes on at the top of the next (29 Dec 2026, InkApps review:
+ * it moved there whole and left up to 400 px empty). Pages are [room] pixels tall, the first with
+ * [used] already taken, [gap] above each paragraph. [lay] lays a text out as the row draws it;
+ * [other] is the height of any other row, null when it is not known: from there on only a
+ * paragraph taller than a page is cut. A paragraph that fits keeps its row and its key.
+ */
+fun aboutCutPage(
+    items: List<AboutItem>,
+    room: Float,
+    gap: Float,
+    used: Float?,
+    lay: (AboutItem.Text, String) -> AboutLaid,
+    other: (AboutItem) -> Float?,
+): List<AboutItem> {
+    val out = mutableListOf<AboutItem>()
+    var at: Float? = used // how far down its page the next row starts; null when not known
+    // A row that does not fit under [at] opens the next page.
+    fun after(at: Float?, tall: Float): Float? = at?.let { if (it + tall <= room) it + tall else tall }
+    items.forEach { item ->
+        if (item !is AboutItem.Text) {
+            out.add(item)
+            val tall = other(item)
+            at = if (tall == null) null else after(at, tall)
+            return@forEach
+        }
+        var rest = item.text
+        var part = 0
+        while (true) {
+            val laid = lay(item, rest)
+            val tall = laid.height + gap
+            val from = at
+            val whole = item.copy(key = if (part == 0) item.key else "${item.key}#$part", text = rest)
+            if (tall <= room - (from ?: 0f) || laid.lineBottoms.size < 2) {
+                out.add(whole)
+                at = after(from, tall)
+                break
+            }
+            var lines = aboutLinesHere(laid.lineBottoms, gap, room - (from ?: 0f))
+            if (lines == 0 && from != null && from > 0f) {
+                at = 0f // it starts on the next page
+                continue
+            }
+            if (lines == 0) lines = aboutLineGroups(laid.lineBottoms, gap, room).first().count()
+            if (lines >= laid.lineBottoms.size) {
+                out.add(whole)
+                at = after(from, tall)
+                break
+            }
+            val cut = laid.lineEnds[lines - 1]
+            out.add(whole.copy(text = rest.substring(0, cut).trimEnd()))
+            rest = rest.substring(cut).trimStart()
+            at = 0f
+            part++
         }
     }
+    return out
+}
+
+/** [aboutCutPage] with the texts laid out in [style] at [width] pixels; links as [AboutLine] draws them. */
+private fun aboutFitPage(
+    items: List<AboutItem>,
+    measurer: TextMeasurer,
+    style: TextStyle,
+    width: Int,
+    room: Float,
+    gap: Float,
+    used: Float?,
+    linkGap: Float,
+    linkMin: Float,
+): List<AboutItem> {
+    fun measure(text: String, bold: Boolean = false) = measurer.measure(
+        text,
+        style = if (bold) style.copy(fontWeight = FontWeight.Bold) else style,
+        constraints = Constraints(maxWidth = width),
+    )
+    return aboutCutPage(
+        items, room, gap, used,
+        lay = { item, text ->
+            val l = measure(text, item.bold)
+            AboutLaid(l.size.height.toFloat(), List(l.lineCount) { l.getLineBottom(it) }, List(l.lineCount) { l.getLineEnd(it) })
+        },
+        other = { if (it is AboutItem.Link) maxOf(linkMin, measure(it.label).size.height.toFloat()) + linkGap else null },
+    )
+}
 
 /** Where Close or Back on the page [key] leads: a library's page to Licenses, any other to the dialog (null). */
 fun aboutPageParent(key: String): String? = if (key.startsWith("lic/")) ABOUT_LICENCES_KEY else null
@@ -463,7 +547,7 @@ fun HouseAboutDialog(
         val frontGap = with(LocalDensity.current) { 8.dp.toPx() } // the 4 dp above and below a paragraph here
         val front = remember(entries, frontWidth, frontHeight, frontBody) {
             if (frontWidth <= 0 || frontHeight <= 0) entries
-            else aboutFitPage(entries, frontMeasurer, frontBody, frontWidth, frontHeight - 2f, frontGap)
+            else aboutFitPage(entries, frontMeasurer, frontBody, frontWidth, frontHeight - 2f, frontGap, used = null, linkGap = 0f, linkMin = 0f)
         }
         PagedColumn(modifier = Modifier.fillMaxWidth().heightIn(max = room).weight(1f, fill = false).onSizeChanged { frontHeight = it.height }) {
             aboutEntries(front, data, labels, llamaRes, indent = true, onNotice = say, onTextWidth = { frontWidth = it }) { pageKey = it }
@@ -490,12 +574,20 @@ fun HouseAboutDialog(
                 var listHeight by remember { mutableStateOf(0) }
                 val measurer = rememberTextMeasurer()
                 val body = aboutBody()
-                val gap = with(LocalDensity.current) { PAGE_PARAGRAPH_GAP.toPx() }
+                val gap = with(LocalDensity.current) { ceil(PAGE_PARAGRAPH_GAP.toPx()) }
+                val linkGap = with(LocalDensity.current) { ceil(6.dp.toPx()) }
+                val linkMin = with(LocalDensity.current) { ceil(48.dp.toPx()) }
+                val subtitleGap = with(LocalDensity.current) { ceil(4.dp.toPx()) }
                 val rows = remember(page.items, textWidth, listHeight, body) {
                     // A pixel to spare: the list's own check is "bottom <= height", and a run that ends
                     // a hair over the foot would be sent whole to the next page with room left above.
                     if (textWidth <= 0 || listHeight <= 0) page.items
-                    else aboutFitPage(page.items, measurer, body, textWidth, listHeight - 2f, gap)
+                    else {
+                        val over = page.subtitle?.let {
+                            measurer.measure(it, style = body, constraints = Constraints(maxWidth = textWidth)).size.height + subtitleGap
+                        }
+                        aboutFitPage(page.items, measurer, body, textWidth, listHeight - 2f, gap, used = over ?: 0f, linkGap = linkGap, linkMin = linkMin)
+                    }
                 }
                 PagedColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f).onSizeChanged { listHeight = it.height },

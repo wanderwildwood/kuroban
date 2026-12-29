@@ -161,6 +161,10 @@
     <string name="privacy_contact">Write to email@wanderthe.dev, about your data or anything else.</string>
     <string name="privacy_rights_title">Your rights</string>
     <string name="privacy_rights">Under the GDPR you can ask to see the data held about you, to have it corrected or deleted, to limit or object to its use, to take a copy with you, to withdraw consent, and to complain to a data protection authority. Since the app keeps what it stores only on your phone, you can do most of this yourself: resign or leave the game in progress, which deletes its saved moves, clear the app\'s data in Android\'s settings, or uninstall the app.</string>
+    <string name="privacy_basis_title">Legal basis and how long data is kept</string>
+    <string name="privacy_basis">The app gives the developer no personal data, so the developer needs no legal basis for it under the GDPR. What the app does on this phone, it does for you and for your own use.</string>
+    <string name="privacy_kept">What the app keeps on this phone stays until you delete it, clear the app\'s data in Android\'s settings or uninstall the app. Anything saved, shared or synced outside the app stays there until it is removed there.</string>
+    <string name="legal_updated">Last updated 29 December 2026.</string>
     <!-- /shared-about -->
     <string name="settings_dark">Dark mode</string>
     <string name="page_arrow_previous">Previous page</string>
