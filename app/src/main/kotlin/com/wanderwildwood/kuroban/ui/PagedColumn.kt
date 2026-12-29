@@ -86,8 +86,8 @@ import kotlin.math.roundToInt
  * - a turn forward brings the first row that did not fit to the top of the page;
  * - a row that does not fit at the foot is not drawn (nor pressable) until the next page, and
  *   (16 Nov 2026) is not there for a screen reader either;
- * - a blank tail after the last row lets that row come to the top, so the last page also starts on
- *   a row and is never shifted back to end flush, mid-row at its top;
+ * - the last page is as full as it can be and still opens on a row (29 Dec 2026, see below): a
+ *   blank tail after the last row leaves room for that;
  * - a turn back opens the page the list was turned on from (see below); with nothing to go by, it
  *   goes one page back and lands on a row.
  *
@@ -115,8 +115,14 @@ import kotlin.math.roundToInt
  * (7 Nov: no blank tail), so the list stopped short of bringing the cut row to the top and the last
  * page opened part-way down a row the page before had shown: in long text cut into rows of whole
  * lines ([wholeLineItems]) its top line was cut in half. Now it has the same blank tail as a
- * whole-row list, so the row the page before cut opens the last page, and the space under the end
- * of the list is left blank.
+ * whole-row list, so the last page opens on a row.
+ *
+ * The last page is filled (29 Dec 2026). Opening on the row the page before cut, it could be one row
+ * at the top and nothing under it (a review of Dictionary: most of a definition's last page was
+ * blank). Now it opens on the earliest row from which the end of the list still fits ([fillLastOn]),
+ * so its top may repeat rows just read; it never opens part-way into a row. A turn back from it
+ * still opens the page before. A jump to the end, on the bar or with a long press on the lower
+ * arrow, fills it the same way. What can stay blank is less than the row above it takes.
  *
  * The bar is drawn as MMD's `VerticalScrollbar` draws it (MMD 1.0.2, `LazyMMD.kt`, Apache-2.0,
  * Copyright 2025 The Android Open Source Project, modified by Mudita Sp. z o.o.), with its own
@@ -297,8 +303,8 @@ fun PagedColumn(
                 onForward = { scope.launch { state.turnForward(showCutRow, trail) } },
                 // A jump is not a turn: from where it lands, a turn back is worked out as before.
                 onFirst = { trail.clear(); scope.launch { state.scrollToItem(0) } },
-                onLast = { trail.clear(); scope.launch { state.scrollToItem(state.lastPageStart()) } },
-                onJump = { index -> trail.clear(); scope.launch { state.scrollToItem(index) } },
+                onLast = { trail.clear(); scope.launch { state.jumpTo(state.lastPageStart(), showCutRow) } },
+                onJump = { index -> trail.clear(); scope.launch { state.jumpTo(index, showCutRow) } },
             )
         }
     }
@@ -512,13 +518,14 @@ private val PageTrailSaver: Saver<PageTrail, IntArray> = Saver(save = { it.save(
 /**
  * Whether [page], opened at [from] on a turn back from [here], is the page a turn forward came
  * from: it opens on a row (or within a row taller than the page), and a turn forward from it lands
- * on [here] exactly. When the rows have changed since, it is not, and the turn back is worked out
- * as before.
+ * on [here] exactly. The [last] page is filled ([fillLastOn]), so it may open on a row above the one
+ * the turn went to, but below the one [page] opens with. When the rows have changed since, it is
+ * not, and the turn back is worked out as before.
  */
-internal fun opensExactly(page: PageView, from: PageStart, here: PageStart): Boolean {
+internal fun opensExactly(page: PageView, from: PageStart, here: PageStart, last: Boolean = false): Boolean {
     if (page.rows.isEmpty() || backSnap(page) != null) return false
     return when (val t = forward(page)) {
-        is Turn.To -> here.index == t.index && here.offset == 0
+        is Turn.To -> here.offset == 0 && (here.index == t.index || last && here.index > from.index && here.index < t.index)
         is Turn.By -> here.index == from.index && here.offset == from.offset + t.px
         Turn.None -> false
     }
@@ -538,11 +545,39 @@ internal inline fun turnForwardOn(
 ) {
     val from = here()
     when (val t = forward(view())) {
-        is Turn.To -> toRow(t.index, 0)
+        is Turn.To -> {
+            toRow(t.index, 0)
+            fillLastOn(view, toRow, byPixels)
+        }
         is Turn.By -> byPixels(t.px)
         Turn.None -> return
     }
     trail.turnedOn(from, here())
+}
+
+/**
+ * Fills the last page (29 Dec 2026, see [PagedColumn]): when the list has just come to a page that
+ * shows its last row whole with blank space under it, the page moves up by that space and opens on
+ * the first row from there that starts on the page and still leaves the last row whole. A row taller
+ * than the page is never opened part-way for it; any other page is left as it is.
+ */
+internal inline fun fillLastOn(
+    view: () -> PageView,
+    toRow: (index: Int, offset: Int) -> Unit,
+    byPixels: (px: Int) -> Unit,
+) {
+    val page = view()
+    if (!page.atEnd || page.atStart || page.rows.first().top < 0) return
+    val blank = page.height - page.rows.last().bottom
+    if (blank <= 0) return
+    byPixels(-blank)
+    for (row in view().rows) {
+        if (row.top < 0) continue
+        toRow(row.index, 0)
+        // With padding above the rows the one tried stands lower than it did, and may push the last
+        // row off the foot: then the next one. The row the page opened on always fits.
+        if (view().atEnd) return
+    }
 }
 
 /**
@@ -566,7 +601,7 @@ internal inline fun turnBackOn(
     if (back != null) {
         toRow(back.index, back.offset)
         val opened = here()
-        if (opened == back && opensExactly(view(), opened, now)) {
+        if (opened == back && opensExactly(view(), opened, now, last = page.atEnd)) {
             trail.turnedBack(opened)
             return
         }
@@ -634,11 +669,24 @@ internal fun thumb(barHeight: Float, page: PageView, visible: Int, first: Int): 
 
 private fun LazyListLayoutInfo.view(cutRow: Boolean = false): PageView {
     val items = visibleItemsInfo.filter { it.contentType != TAIL }
-    val rows = items.map { RowSpan(it.index, it.offset - viewportStartOffset, it.offset - viewportStartOffset + it.size) }
+    val spans = items.map { RowSpan(it.index, it.offset - viewportStartOffset, it.offset - viewportStartOffset + it.size) }
+    val rows = rowsOnPage(spans, -viewportStartOffset)
     // The list ends in the tail, which is not a row.
     val count = (totalItemsCount - 1).coerceAtLeast(0)
     return PageView(rows, viewportSize.height - afterContentPadding, count, cutRow)
 }
+
+/**
+ * The rows a page shows, from the laid-out [spans] (viewport pixels): a row that starts above the
+ * top of the content, [topPadding] down, and ends at or above it is left out (an empty row at the
+ * very top stays, so the first page is still the first). The list lays such a row out to fill the
+ * padding above the content (with spacing between rows it is not even drawn there), but it belongs
+ * to the page before. Counted as this page's first row, it made a row taller than the page that a
+ * turn brought to the top look cut instead of opening the page: the page drew nothing and a turn
+ * forward went nowhere (Whereabouts, Sharing my place, a person whose key had changed, 5 Dec 2026).
+ */
+internal fun rowsOnPage(spans: List<RowSpan>, topPadding: Int): List<RowSpan> =
+    spans.filter { it.bottom > topPadding || it.top >= topPadding }
 
 /** Where the page opens now (see [PageStart]). */
 private fun LazyListState.start(): PageStart {
@@ -654,6 +702,16 @@ private suspend fun LazyListState.turnForward(cutRow: Boolean, trail: PageTrail)
     toRow = { index, offset -> scrollToItem(index, offset) },
     byPixels = { px -> scrollBy(px.toFloat()) },
 )
+
+/** A jump to row [index]; one that lands on the last page fills it, as a turn does. */
+private suspend fun LazyListState.jumpTo(index: Int, cutRow: Boolean) {
+    scrollToItem(index)
+    fillLastOn(
+        view = { layoutInfo.view(cutRow) },
+        toRow = { row, offset -> scrollToItem(row, offset) },
+        byPixels = { px -> scrollBy(px.toFloat()) },
+    )
+}
 
 private suspend fun LazyListState.turnBack(cutRow: Boolean, trail: PageTrail) = turnBackOn(
     trail,
@@ -677,8 +735,7 @@ private suspend fun LazyListState.resnap(cutRow: Boolean = false) {
 }
 
 /**
- * The last row, which opens the last page: the tail under it leaves it at the top, the cut row
- * shown or not.
+ * The last row: a jump there comes to the last page, which is then filled ([jumpTo]).
  */
 private fun LazyListState.lastPageStart(): Int = (layoutInfo.totalItemsCount - 2).coerceAtLeast(0)
 

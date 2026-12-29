@@ -65,6 +65,38 @@ class PagedColumnTest {
     }
 
     @Test
+    fun aTallRowATurnBroughtUnderTopPaddingOpensItsPage() {
+        // Whereabouts, 5 Dec 2026: padding 8 above the content, 12 between rows. A turn brings the
+        // tall row 5 to the top; the list still lays out row 4 above it, ending in the padding.
+        val laidOut = listOf(RowSpan(4, -150, -4), RowSpan(5, 8, 1500))
+        val p = PageView(rowsOnPage(laidOut, 8), 700, 9)
+        assertEquals(listOf(RowSpan(5, 8, 1500)), p.rows)
+        assertNull(p.foot)
+        assertEquals(Turn.By(700), forward(p))
+        // With no spacing the row above ends right at the padding: still the page before's.
+        assertEquals(listOf(RowSpan(5, 8, 1500)), rowsOnPage(listOf(RowSpan(4, -150, 8), RowSpan(5, 8, 1500)), 8))
+        // Counted as this page's, it blanked the page and the turn went nowhere.
+        val before = PageView(laidOut, 700, 9)
+        assertEquals(8, before.foot)
+        assertEquals(Turn.To(5), forward(before))
+    }
+
+    @Test
+    fun rowsShownOnThePageAreKept() {
+        // The first page, with padding above row 0, and a page opening part-way into a tall row.
+        val first = listOf(RowSpan(0, 8, 200), RowSpan(1, 212, 400))
+        assertEquals(first, rowsOnPage(first, 8))
+        val within = listOf(RowSpan(2, -1400, 200), RowSpan(3, 212, 900))
+        assertEquals(within, rowsOnPage(within, 8))
+        // A row that reaches 1 px below the padding is on the page.
+        assertEquals(listOf(RowSpan(1, -100, 9)), rowsOnPage(listOf(RowSpan(1, -100, 9)), 8))
+        // An empty row at the very top is still the first row: the first page stays the first.
+        val empty = listOf(RowSpan(0, 8, 8), RowSpan(1, 8, 300))
+        assertEquals(empty, rowsOnPage(empty, 8))
+        assertTrue(PageView(rowsOnPage(empty, 8), 700, 2).atStart)
+    }
+
+    @Test
     fun aTurnBackLandsOnARow() {
         assertEquals(3, backSnap(page(700, 9, Triple(2, -60, 120), Triple(3, 120, 300))))
         assertNull(backSnap(page(700, 9, Triple(0, 0, 120), Triple(1, 120, 300))))
@@ -259,6 +291,12 @@ class PagedColumnTest {
         fun toRow(index: Int, offset: Int) { at = (tops[index.coerceAtMost(heights.size - 1)] + offset).coerceIn(0, end) }
         private fun byPixels(px: Int) { at = (at + px).coerceIn(0, end) }
 
+        /** A jump on the bar, or to the end, as PagedColumn makes it. */
+        fun jump(index: Int) {
+            toRow(index, 0)
+            fillLastOn({ view() }, { i, o -> toRow(i, o) }, { byPixels(it) })
+        }
+
         fun turnOn(): Boolean {
             val before = at
             turnForwardOn(trail, { view() }, { here() }, { i, o -> toRow(i, o) }, { byPixels(it) })
@@ -309,7 +347,8 @@ class PagedColumnTest {
 
     /**
      * A note's long paragraph at the end of a list, on a 690 px page: three short rows, then 64 lines
-     * of 26 px cut into runs of whole lines (WholeLines: 26, 26 and 12 lines).
+     * of 26 px in runs of whole lines, the short one last (WholeLines cuts it first since 29 Dec 2026;
+     * kept so, as a list may still end in a short row under a full page of text).
      */
     private val textAtTheEnd = listOf(120, 80, 80, 26 * 26, 26 * 26, 12 * 26)
     private val textPage = 690
@@ -325,6 +364,70 @@ class PagedColumnTest {
         val flush = Sheet(textAtTheEnd, textPage, tail = 0)
         assertEquals(4 to 298, flush.startsForward().last())
         assertEquals(12, 298 % 26)
+    }
+
+    @Test
+    fun theLastPageIsFilledAndOpensOnARow() {
+        // 29 Dec 2026: ten rows of 150 px on a 700 px page. The turn from row 8 brings up the last two;
+        // the page opens on row 6, the earliest from which the end still fits.
+        val sheet = Sheet(List(10) { 150 }, 700)
+        assertEquals(listOf(0 to 0, 4 to 0, 6 to 0), sheet.startsForward())
+        assertTrue(sheet.view().atEnd)
+        assertEquals(Turn.None, forward(sheet.view()))
+        // Back to exactly the pages shown.
+        assertEquals(listOf(6 to 0, 4 to 0, 0 to 0), sheet.startsBack())
+        // One short row past a full page: all but the first rows again, and it.
+        assertEquals(listOf(0 to 0, 1 to 0), Sheet(List(7) { 100 } + 50, 700).startsForward())
+        // A row above that is taller than the space left is not opened part-way.
+        assertEquals(listOf(0 to 0, 1 to 0, 2 to 0), Sheet(listOf(300, 650, 200), 700).startsForward())
+        // Nor is one taller than the page, whose last part the page before showed.
+        assertEquals(listOf(0 to 0, 0 to 700, 0 to 800, 1 to 0), Sheet(listOf(1500, 200), 700).startsForward())
+    }
+
+    @Test
+    fun aJumpToTheEndFillsThePage() {
+        for (row in 6..9) {
+            val sheet = Sheet(List(10) { 150 }, 700)
+            sheet.jump(row)
+            assertEquals(6 to 0, sheet.start)
+            assertTrue(sheet.view().atEnd)
+        }
+        // A jump to any other page opens on the row it went to.
+        val sheet = Sheet(List(10) { 150 }, 700)
+        sheet.jump(5)
+        assertEquals(5 to 0, sheet.start)
+    }
+
+    @Test
+    fun theLastPageOfAnyListIsAsFullAsWholeRowsAllow() {
+        val random = kotlin.random.Random(20261229)
+        repeat(1000) {
+            val heights = unevenRows(random)
+            val sheet = Sheet(heights, 700, showsCut = random.nextBoolean())
+            val starts = sheet.startsForward()
+            val (row, into) = starts.last()
+            assertTrue(sheet.view().atEnd)
+            // Its last row's last part, or the earliest row from which the rest of the list fits.
+            if (into > 0) assertEquals(heights.lastIndex, row)
+            else if (row > 0) assertTrue(heights.drop(row - 1).sum() > 700)
+            // Every page moves on.
+            starts.zipWithNext().forEach { (a, b) -> assertTrue(sheet.tops[a.first] + a.second < sheet.tops[b.first] + b.second) }
+        }
+    }
+
+    @Test
+    fun paddingAboveTheRowsNeverPushesTheLastRowOffTheFilledPage() {
+        // Rows stand 40 px down the page's 700; six of 150 px, the last page opened on the last row.
+        val pad = 40
+        val tops = List(7) { it * 150 }
+        var at = 5 * 150
+        fun view() = PageView(
+            rowsOnPage(tops.dropLast(1).mapIndexed { i, t -> RowSpan(i, t - at + pad, t - at + pad + 150) }.filter { it.bottom > 0 && it.top < 700 }, pad),
+            700, 6, true,
+        )
+        fillLastOn({ view() }, { i, o -> at = tops[i] + o }, { at += it })
+        assertEquals(2 * 150, at)
+        assertTrue(view().atEnd)
     }
 
     @Test
@@ -360,10 +463,10 @@ class PagedColumnTest {
         assertTrue(one.view().atStart)
         assertFalse(one.turnBack())
         assertFalse(stranded(one.view()))
-        // Just over a page: the last row opens the second page, with blank space under it.
+        // Just over a page: the second page shows the last row, and above it the row that fits too.
         val two = Sheet(listOf(300, 300, 300), 700)
-        assertEquals(listOf(0 to 0, 2 to 0), two.startsForward())
-        assertEquals(listOf(2 to 0, 0 to 0), two.startsBack())
+        assertEquals(listOf(0 to 0, 1 to 0), two.startsForward())
+        assertEquals(listOf(1 to 0, 0 to 0), two.startsBack())
         // No rows at all: nothing to turn, and not stranded.
         val none = PageView(emptyList(), 700, 0, showsCut = true)
         assertEquals(Turn.None, forward(none))
@@ -579,7 +682,9 @@ class PagedColumnTest {
             assertTrue(now.view().rows.first().top >= 0)
             if (had >= 2 && now.trail.size == had - 1) {
                 taken++
-                assertEquals(Turn.To(here.index), forward(now.view()))
+                val on = forward(now.view()) as Turn.To
+                // The last page is filled, so it may open above the row the turn goes to.
+                if (sheet.view().atEnd) assertTrue(on.index >= here.index) else assertEquals(here.index, on.index)
             } else {
                 refused++
                 assertEquals(old.at, now.at)
