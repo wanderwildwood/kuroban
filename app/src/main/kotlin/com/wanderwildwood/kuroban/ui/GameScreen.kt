@@ -402,8 +402,8 @@ private fun BottomBar(
  *
  * The first three are one choice and the last is an action, which is the same shape the
  * playing bar has: three things you might do and, at the end, the one that commits. The
- * tools are outlined and the chosen one has the heavy border, check mark and bold words of
- * every choice on the new-game screen ([ChoiceButton]); only Play is solid, so the tool in
+ * tools are outlined and the chosen one has the heavy border, check mark and bold words
+ * ([ChoiceButton]); only Play is solid, so the tool in
  * hand and the press that starts the game never look alike.
  *
  * There is no Undo and no Clear. A stone put down in the wrong place comes off with one

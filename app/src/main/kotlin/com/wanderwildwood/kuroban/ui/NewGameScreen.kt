@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mudita.mmd.components.buttons.ButtonMMD
 import com.mudita.mmd.components.buttons.OutlinedButtonMMD
@@ -61,12 +61,12 @@ fun NewGameScreen(
     // The four choices as they stand, to be remembered, and the game they start.
     onPlay: (picked: GameConfig, game: GameConfig) -> Unit,
 ) {
-    var opponent by remember { mutableStateOf(initial.opponent) }
-    var difficulty by remember { mutableStateOf(initial.difficulty) }
-    var humanColor by remember { mutableStateOf(initial.humanColor) }
-    var handicap by remember { mutableStateOf(initial.handicap) }
+    var opponent by rememberSaveable { mutableStateOf(initial.opponent) }
+    var difficulty by rememberSaveable { mutableStateOf(initial.difficulty) }
+    var humanColor by rememberSaveable { mutableStateOf(initial.humanColor) }
+    var handicap by rememberSaveable { mutableStateOf(initial.handicap) }
     val picked = GameConfig(opponent = opponent, difficulty = difficulty, humanColor = humanColor, handicap = handicap)
-    var aboutOpen by remember { mutableStateOf(false) }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
     val gnuGoLabel = stringResource(R.string.new_game_opponent_gnugo)
     val twoPlayersLabel = stringResource(R.string.new_game_opponent_two_players)
     val easyLabel = stringResource(R.string.new_game_difficulty_easy)
@@ -78,7 +78,7 @@ fun NewGameScreen(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBarMMD(
-                title = { TextMMD(text = stringResource(R.string.app_name)) },
+                title = { TextMMD(text = stringResource(R.string.game_new_game)) },
                 actions = { InfoButton(onClick = { aboutOpen = true }) },
             )
         },
@@ -87,79 +87,90 @@ fun NewGameScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
-            ChoiceRow(
-                label = stringResource(R.string.new_game_opponent),
-                options = listOf(Opponent.COMPUTER, Opponent.HUMAN),
-                selected = opponent,
-                // Named, not "Computer". It is a particular engine with a particular
-                // way of playing, it is the reason this app can count a finished game,
-                // and its name is the honest answer to "what am I playing against?".
-                optionLabel = { if (it == Opponent.COMPUTER) gnuGoLabel else twoPlayersLabel },
-                onSelect = { opponent = it },
-            )
-
-            if (opponent == Opponent.COMPUTER) {
-                Spacer(Modifier.height(22.dp))
-                ChoiceRow(
-                    label = stringResource(R.string.new_game_difficulty),
-                    options = Difficulty.entries.toList(),
-                    selected = difficulty,
-                    optionLabel = {
-                        when (it) {
-                            Difficulty.EASY -> easyLabel
-                            Difficulty.NORMAL -> normalLabel
-                        }
-                    },
-                    onSelect = { difficulty = it },
-                )
-
-                Spacer(Modifier.height(22.dp))
-                ChoiceRow(
-                    label = stringResource(R.string.new_game_your_stones),
-                    options = listOf(Stone.BLACK, Stone.WHITE),
-                    selected = humanColor,
-                    optionLabel = { if (it == Stone.BLACK) blackLabel else whiteLabel },
-                    onSelect = { humanColor = it },
-                )
+            val rows = buildList<@Composable () -> Unit> {
+                add {
+                    ChoiceRow(
+                        label = stringResource(R.string.new_game_opponent),
+                        options = listOf(Opponent.COMPUTER, Opponent.HUMAN),
+                        selected = opponent,
+                        // Named, not "Computer". It is a particular engine with a particular
+                        // way of playing, it is the reason this app can count a finished game,
+                        // and its name is the honest answer to "what am I playing against?".
+                        optionLabel = { if (it == Opponent.COMPUTER) gnuGoLabel else twoPlayersLabel },
+                        onSelect = { opponent = it },
+                    )
+                }
+                if (opponent == Opponent.COMPUTER) {
+                    add {
+                        ChoiceRow(
+                            label = stringResource(R.string.new_game_difficulty),
+                            options = Difficulty.entries.toList(),
+                            selected = difficulty,
+                            optionLabel = {
+                                when (it) {
+                                    Difficulty.EASY -> easyLabel
+                                    Difficulty.NORMAL -> normalLabel
+                                }
+                            },
+                            onSelect = { difficulty = it },
+                        )
+                    }
+                    add {
+                        ChoiceRow(
+                            label = stringResource(R.string.new_game_your_stones),
+                            options = listOf(Stone.BLACK, Stone.WHITE),
+                            selected = humanColor,
+                            optionLabel = { if (it == Stone.BLACK) blackLabel else whiteLabel },
+                            onSelect = { humanColor = it },
+                        )
+                    }
+                }
+                add {
+                    ChoiceRow(
+                        label = stringResource(R.string.new_game_handicap),
+                        options = HANDICAPS,
+                        selected = handicap,
+                        optionLabel = { "$it" },
+                        onSelect = { handicap = it },
+                    )
+                }
+                add {
+                    TextMMD(
+                        text = if (handicap == 0) {
+                            stringResource(R.string.new_game_black_first)
+                        } else {
+                            stringResource(R.string.new_game_handicap_explained, handicap)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                    )
+                }
             }
 
-            Spacer(Modifier.height(22.dp))
-            ChoiceRow(
-                label = stringResource(R.string.new_game_handicap),
-                options = HANDICAPS,
-                selected = handicap,
-                optionLabel = { "$it" },
-                onSelect = { handicap = it },
-            )
-            Spacer(Modifier.height(10.dp))
-            TextMMD(
-                text = if (handicap == 0) {
-                    stringResource(R.string.new_game_black_first)
-                } else {
-                    stringResource(R.string.new_game_handicap_explained, handicap)
-                },
-                style = MaterialTheme.typography.labelSmall,
-            )
-
-            // The empty middle of this screen was doing nothing; a board fills it and says
-            // what the app is without a word of explanation. It is the board the game will
-            // start on: empty, or with the handicap stones where GNU Go will put them, so it
-            // changes with the choice above it rather than contradicting it. It takes whatever
-            // room is going spare - which is most of the screen once two players is picked
-            // and the computer settings go away - and bows out entirely when there is none,
-            // rather than being wedged in at a size that looks like a mistake.
-            BoxWithConstraints(
+            // A board fills whatever room is going spare under the choices and says what the
+            // app is without a word of explanation. It is the board the game will start on:
+            // empty, or with the handicap stones where GNU Go will put them. It bows out
+            // entirely when there is no room, rather than being wedged in at a size that
+            // looks like a mistake.
+            RowsWithSpare(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
+                    .weight(1f),
+                rows = rows,
             ) {
-                val available = minOf(maxWidth, maxHeight)
-                if (available >= 88.dp) {
-                    StartingBoard(handicap = handicap, size = minOf(available, 200.dp))
+                BoxWithConstraints(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val available = minOf(maxWidth, maxHeight)
+                    if (available >= 88.dp) {
+                        StartingBoard(handicap = handicap, size = minOf(available, 200.dp))
+                    }
                 }
             }
 
@@ -267,37 +278,5 @@ private fun StartingBoard(handicap: Int, size: androidx.compose.ui.unit.Dp) {
             drawCircle(ink, radius = cell * 0.08f, center = at(star))
         }
         for (stone in stones) drawCircle(ink, radius = radius, center = at(stone))
-    }
-}
-
-/**
- * A labelled row of mutually exclusive choices. Every option is outlined; the chosen one
- * has the heavy border, a check mark and bold words ([ChoiceButton]), so it does not wear
- * the solid fill that marks Play, the press that starts the game.
- */
-@Composable
-private fun <T> ChoiceRow(
-    label: String,
-    options: List<T>,
-    selected: T,
-    optionLabel: (T) -> String,
-    onSelect: (T) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        TextMMD(text = label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (option in options) {
-                ChoiceButton(
-                    label = optionLabel(option),
-                    chosen = option == selected,
-                    onClick = { onSelect(option) },
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp),
-                )
-            }
-        }
     }
 }

@@ -25,7 +25,7 @@ import com.mudita.mmd.components.buttons.OutlinedButtonMMD
 import com.mudita.mmd.components.text.TextMMD
 
 /*
- * One option of a pick-one set (the new-game choices, the Set up tools).
+ * One option of a pick-one set on the board screen (the Set up tools).
  *
  * A chosen option used to be a filled black button, the same fill as Play, so a row of
  * choices and the press that starts the game looked alike (Set up's "White" sat beside

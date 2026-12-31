@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Also the title in the top bar of the new-game screen -->
+    <!-- The app's name -->
     <string name="app_name">Go</string>
 
     <!-- ============================================================ -->
@@ -92,6 +92,7 @@
     <!-- %1$s is the komi, %2$d the handicap (2 to 5) -->
     <string name="game_result_scored_handicap">Scored with komi %1$s and %2$d handicap stones.</string>
     <string name="game_result_dead_marked">Stones marked × were counted as dead.</string>
+    <!-- Also the title in the top bar of the new-game screen -->
     <string name="game_new_game">New game</string>
     <!-- Close the dialog to look at the final board -->
     <string name="game_look_at_board">Look at board</string>
