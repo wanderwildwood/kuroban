@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Also the title in the top bar of the new-game screen -->
+    <string name="app_name">Go</string>
+
+    <!-- ============================================================ -->
+    <!-- Stone colours, used on the new-game screen and the setup bar -->
+    <string name="stone_black">Schwarz</string>
+    <string name="stone_white">Weiß</string>
+
+    <!-- ============================================================ -->
+    <!-- New game screen -->
+
+    <!-- Row heading: who you play against -->
+    <string name="new_game_opponent">Gegner</string>
+    <!-- The computer opponent, named for the engine it is. A proper name, usually left untranslated -->
+    <string name="new_game_opponent_gnugo">GNU Go</string>
+    <string name="new_game_opponent_two_players">2 Spieler</string>
+    <string name="new_game_difficulty">Schwierigkeit</string>
+    <string name="new_game_difficulty_easy">Leicht</string>
+    <string name="new_game_difficulty_normal">Normal</string>
+    <!-- Row heading: which colour you play -->
+    <string name="new_game_your_stones">Deine Steine</string>
+    <!-- Row heading: free stones for Black before play starts (Go term) -->
+    <string name="new_game_handicap">Vorgabe</string>
+    <string name="new_game_black_first">Schwarz beginnt.</string>
+    <!-- %1$d is the handicap, always 2 to 5 -->
+    <string name="new_game_handicap_explained">Schwarz beginnt mit %1$d Steinen auf dem Brett, und Weiß beginnt zu spielen.</string>
+    <!-- Button: place stones by hand before starting (verb) -->
+    <string name="new_game_set_up">Aufstellen</string>
+    <!-- Button: start the game (verb) -->
+    <string name="new_game_play">Spielen</string>
+    <!-- Spoken labels for the two drawn icons in the top bar -->
+    <string name="cd_about">Über</string>
+    <string name="cd_menu">Menü</string>
+    <!-- Spoken for the small board on the new-game screen. %1$d is the number of handicap stones -->
+    <string name="new_game_board_empty">Ein leeres Brett</string>
+    <string name="new_game_board_handicap">Ein Brett mit Schwarz\' %1$d Vorgabesteinen</string>
+
+    <!-- ============================================================ -->
+    <!-- Game screen: the status in the top bar -->
+
+    <string name="status_starting">Startet…</string>
+    <!-- Shown beside a stone while setting up a position: "[stone] plays first". Lower case on purpose -->
+    <string name="status_plays_first">beginnt</string>
+    <!-- Read aloud for the stone and "plays first" above, as one sentence per color -->
+    <string name="cd_black_plays_first">Schwarz beginnt</string>
+    <string name="cd_white_plays_first">Weiß beginnt</string>
+    <string name="status_thinking">Denkt nach…</string>
+    <string name="status_engine_stopped">Engine gestoppt</string>
+    <string name="status_game_over">Partie beendet</string>
+    <string name="status_your_move">Du bist dran</string>
+
+    <!-- Game screen: one-line messages in the same slot -->
+    <string name="game_message_no_liberties">Das lässt keine Freiheiten</string>
+    <!-- "Pass" as the Go move: you gave up your turn -->
+    <string name="game_message_you_passed">Du hast gepasst</string>
+    <!-- Two players at one phone: %1$s is Black or White, the one who just passed -->
+    <string name="game_message_stone_passed">%1$s hat gepasst</string>
+    <string name="game_message_nothing_to_suggest">Nichts, was sich vorzuschlagen lohnt</string>
+    <string name="game_message_gnugo_passed">GNU Go hat gepasst</string>
+    <string name="game_message_engine_stopped">Die Engine ist gestoppt</string>
+
+    <!-- Game screen: the buttons under the board -->
+    <string name="game_undo">Zurück</string>
+    <!-- The Go move: give up your turn (verb) -->
+    <string name="game_pass">Passen</string>
+    <string name="game_hint">Hinweis</string>
+    <!-- Put the previewed stone down (verb) -->
+    <string name="game_place">Setzen</string>
+
+    <!-- Setup bar: what a tap on the board puts down, and the way out -->
+    <!-- Take a stone off the board (verb) -->
+    <string name="setup_erase">Löschen</string>
+    <!-- Start playing from the position set up (verb) -->
+    <string name="setup_play">Spielen</string>
+
+    <!-- Game over dialog: the result, also shown in the top bar once the game is over.
+         One sentence per colour, so the rest of it can agree with the colour -->
+    <string name="result_black_resigned">Schwarz gewinnt durch Aufgabe</string>
+    <string name="result_white_resigned">Weiß gewinnt durch Aufgabe</string>
+    <!-- A win the engine gave no margin for -->
+    <string name="result_black_wins">Schwarz gewinnt</string>
+    <string name="result_white_wins">Weiß gewinnt</string>
+    <!-- %1$s is the margin in points, as the engine wrote it, e.g. 7.5 -->
+    <string name="result_black_wins_by">Schwarz gewinnt mit %1$s</string>
+    <string name="result_white_wins_by">Weiß gewinnt mit %1$s</string>
+    <string name="result_draw">Unentschieden</string>
+
+    <!-- Game over dialog. %1$s is the komi, e.g. 7.5 -->
+    <string name="game_result_scored">Gezählt mit Komi %1$s.</string>
+    <!-- %1$s is the komi, %2$d the handicap (2 to 5) -->
+    <string name="game_result_scored_handicap">Gezählt mit Komi %1$s und %2$d Vorgabesteinen.</string>
+    <string name="game_result_dead_marked">Mit × markierte Steine wurden als tot gezählt.</string>
+    <string name="game_new_game">Neue Partie</string>
+    <!-- Close the dialog to look at the final board -->
+    <string name="game_look_at_board">Brett ansehen</string>
+
+    <!-- The dialog when the engine dies -->
+    <string name="game_stopped_title">Die Partie ist gestoppt</string>
+    <string name="game_stopped_default">Die Engine antwortet nicht mehr.</string>
+    <!-- Its reason, when there is one. "The engine" is GNU Go, the program playing
+         the other side and keeping the rules -->
+    <string name="engine_not_running">Engine läuft nicht</string>
+    <!-- %1$s is a game number, which replays the same game; keep it as it is -->
+    <string name="engine_bug">Die Engine ist auf einen Fehler in sich selbst gestoßen. Partie %1$s.</string>
+    <!-- %1$s is the command the engine was given, in the engine's own language (GTP),
+         e.g. genmove black. Leave it untranslated, quotes included -->
+    <string name="engine_stopped_during">Die Engine stoppte während \'%1$s\'</string>
+    <!-- %1$s is what the engine answered instead of a move, as it wrote it -->
+    <string name="engine_not_a_move">Die Engine antwortete \'%1$s\', was kein Zug ist</string>
+
+    <!-- ============================================================ -->
+    <!-- The menu the back button opens -->
+    <string name="menu_title">Menü</string>
+    <string name="menu_back_to_board">Zurück zum Brett</string>
+    <string name="menu_back_to_game">Zurück zur Partie</string>
+    <!-- The New game button after one tap, asking for a second; keep it short, one line -->
+    <string name="menu_throw_away_position_armed">Diese Stellung verwerfen — noch einmal tippen</string>
+    <string name="menu_give_up_game_armed">Diese Partie aufgeben — noch einmal tippen</string>
+    <string name="menu_resign">Aufgeben</string>
+    <string name="menu_resign_armed">Aufgeben — noch einmal tippen</string>
+
+    <!-- ============================================================ -->
+    <!-- About dialog -->
+
+    <!-- %1$s is the version number -->
+    <string name="about_version">Go %1$s</string>
+    <string name="about_what">Eine Partie Go auf einem 9×9-Brett, gegen GNU Go oder die Person gegenüber, mit Vorgaben, einem Hinweis bei Bedarf und am Ende gezähltem Brett. Stell eine Stellung aus einem Buch auf und spiel sie zu Ende.</string>
+    <string name="about_open_drawer">%1$s öffnen</string>
+    <string name="about_close_drawer">%1$s schließen</string>
+    <string name="about_contact_head">Kontakt</string>
+    <string name="about_links_head">Links</string>
+    <string name="about_licence">GNU General Public License v3</string>
+    <string name="about_gnugo">GNU Go 3.8 — © 1999–2009 Free Software Foundation, unverändert, gleiche Lizenz</string>
+    <!-- The book's archive.org address is shown on the line after this one -->
+    <string name="about_little_lions">‚81 Little Lions‘ von Immanuel deVillers, ein freies Buch für das 9x9-Brett</string>
+    <string name="about_privacy_head">Datenschutz</string>
+    <string name="about_privacy">Go sammelt nichts, sendet nichts und fragt nach keinen Berechtigungen. Es hat überhaupt keinen Netzwerkzugriff. Es speichert drei Dinge, alle im eigenen privaten Speicher auf diesem Telefon: die laufende Partie, gelöscht, wenn die Partie endet (für einen weiteren Versuch behalten, wenn GNU Go sie nicht zählen kann); die zuletzt für eine neue Partie gewählten Einstellungen (Gegner, Stärke, Farbe, Vorgabe), damit die nächste Partie gleich beginnt; und ob der dunkle Modus an ist. Wenn Home installiert ist, fragt Go dort, ob dessen Dunkelmodus-Schalter an ist, und sendet nichts dorthin. Es gibt keine Werbung, keine Analysen und keine Verfolgung. „Feed the llamas“ unter Über öffnet eine Spenden-Seite (square.link) im Browser, nur wenn du darauf tippst. Die App sendet nichts dorthin; wenn du spendest, wird die Zahlung auf dieser Seite von Square abgewickelt, nicht von dieser App.</string>
+    <string name="about_terms_head">Bedingungen</string>
+    <string name="about_terms">Diese App ist freie Software unter der GNU General Public License, nur Version 3. Sie kommt ohne Gewährleistung: Nutzung auf eigenes Risiko. Eine Spende über „Feed the llamas“ ist freiwillig und schaltet nichts frei: Die App ist mit und ohne Spende gleich.</string>
+    <string name="about_no_browser_address">Es ist kein Browser installiert. Die Adresse lautet %1$s.</string>
+    <string name="licences_title">Lizenzen</string>
+    <string name="licences_source_head">Quellcode</string>
+    <string name="licences_no_text">%s braucht hier keinen Lizenztext.</string>
+    <string name="licences_licence">Go ist freie Software unter der GNU General Public License, nur Version 3. Copyright wander wildwood.</string>
+    <string name="about_close">Schließen</string>
+    <!-- Opens the donation page -->
+    <string name="about_feed_llamas">Feed the llamas</string>
+    <string name="licences_back">Zurück</string>
+    <string name="licences_full_head">Vollständige Texte</string>
+    <string name="licences_full_gpl">GNU General Public License v3 (vollständiger Text)</string>
+    <string name="licences_full_apache">Apache License 2.0 (vollständiger Text)</string>
+    <string name="licences_full_ofl">SIL Open Font License 1.1 (vollständiger Text)</string>
+    <!-- shared-about: contact row + privacy section (edit in /opt/projects/shared-about) -->
+    <string name="about_write_to">Schreib an %1$s</string>
+    <string name="about_no_mail_app">Es ist keine E-Mail-App installiert. Die Adresse lautet %1$s.</string>
+    <string name="privacy_who_title">Wer wir sind</string>
+    <string name="privacy_who">Diese App wird von wander wildwood gemacht, einem unabhängigen Entwickler: eine Person, kein Unternehmen. Damit ist wander wildwood verantwortlich für alles, was die App selbst verarbeitet, und das ist sehr wenig: Was du eingibst, bleibt auf diesem Telefon, solange du es nicht selbst irgendwohin sendest, und beim Entwickler kommt nichts an.</string>
+    <string name="privacy_contact_title">Wie du uns erreichst</string>
+    <string name="privacy_contact">Schreib an email@wanderthe.dev, zu deinen Daten oder allem anderen.</string>
+    <string name="privacy_rights_title">Deine Rechte</string>
+    <string name="privacy_rights">Nach der DSGVO kannst du Auskunft über die zu dir gespeicherten Daten verlangen, ihre Berichtigung oder Löschung, die Einschränkung oder einen Widerspruch gegen ihre Verarbeitung, eine Kopie mitnehmen, eine Einwilligung widerrufen und dich bei einer Datenschutzbehörde beschweren. Da die App das Gespeicherte nur auf deinem Telefon hält, kannst du das meiste selbst tun: die laufende Partie aufgeben oder verlassen, was ihre gespeicherten Züge löscht, die App-Daten in den Android-Einstellungen löschen oder die App deinstallieren.</string>
+    <string name="privacy_basis_title">Rechtsgrundlage und Speicherdauer</string>
+    <string name="privacy_basis">Die App gibt dem Entwickler keine personenbezogenen Daten, also braucht der Entwickler dafür keine Rechtsgrundlage nach der DSGVO. Was die App auf diesem Telefon tut, tut sie für dich und deine eigene Nutzung.</string>
+    <string name="privacy_kept">Was die App auf diesem Telefon speichert, bleibt, bis du es löschst, die App-Daten in den Android-Einstellungen löschst oder die App deinstallierst. Alles, was außerhalb der App gespeichert, geteilt oder synchronisiert wird, bleibt dort, bis es dort entfernt wird.</string>
+    <string name="legal_updated">Zuletzt aktualisiert am 29. Dezember 2026.</string>
+    <!-- /shared-about -->
+    <string name="settings_dark">Dunkler Modus</string>
+    <string name="page_arrow_previous">Vorherige Seite</string>
+    <string name="page_arrow_next">Nächste Seite</string>
+</resources>
